@@ -112,6 +112,9 @@ export const todoApi = {
   get: (id) => call("todo", `/${id}`),
   update: (id, changes, avant) => call("todo", `/${id}`, { method: "PATCH", body: { changes, ...(avant ? { avant } : {}) } }),
   create: (values) => call("todo", "", { method: "POST", body: { values } }),
+  // Onglet Détail (30/11/2026) : corps de la page Notion de la tâche, lecture seule.
+  detail: (id, frais = false) => call("todo", `/${id}/detail${frais ? "?frais=1" : ""}`),
+  detailBloc: (id, bloc) => call("todo", `/${id}/detail/${bloc}`),
 };
 
 export const projetsApi = {

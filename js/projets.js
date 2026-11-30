@@ -1,5 +1,6 @@
 // Vue « Projets » : une carte par mission (règles calculées par la fonction projets), fiche complète
 // avec la page Contexte, les tâches ouvertes et les derniers échanges, changement d'état.
+import { croixAnnuler } from "./annuler.js";
 import { projetsApi } from "./api.js";
 import { setTaskEtat } from "./todo.js";
 import { og } from "./origines.js";
@@ -223,7 +224,18 @@ const eur = (x) => `${Math.round(x).toLocaleString("fr-FR")} €`;
 const taskRow = (t, busy) => { const d = isDone(t); return `<div class="arow ${d ? "done" : ""}">
   <button class="chk ${d ? "done" : ""}" data-pdone="${t.id}" ${busy ? "disabled" : ""} aria-label="${d ? "Rouvrir la tâche" : "Marquer comme terminée"}">${d ? ic("check", "ic-sm") : ""}</button>
   <a class="am" href="#/todo/${t.id}"><div class="an">${esc(t.nom)}</div><div class="ameta">${!d && t.prio === "P1" ? chip("P1", "red") : !d && t.prio ? chip(t.prio) : ""}${etatChip(t.etat, d)}${taSpan(t.typeAction)}</div></a>
-  ${d ? "" : due(t.echeance)}</div>`; };
+  ${d ? "" : due(t.echeance)}${d ? "" : croixAnnuler(t)}</div>`; };
+
+// Croix « Annuler la tâche » (30/11/2026, web/js/annuler.js) : la tâche suit son nouvel état dans la fiche ouverte.
+window.addEventListener("cockpit:tache-etat", (e) => {
+  const { id, etat } = e.detail || {};
+  const o = S.open;
+  if (!o?.p || !id) return;
+  const t = o.p.tachesListe?.find((x) => x.id === id);
+  if (t) { o.done = o.done || new Map(); o.done.set(id, { ...(o.done.get(id) || t), etat }); }
+  for (const x of o.p.timeline?.actions || []) if (x.id === id) x.etat = etat;
+  renderDrawer();
+});
 
 async function toggleTask(id) {
   const o = S.open;
@@ -373,7 +385,7 @@ function timelineHTML(p) {
     const ti = tl.echanges.filter((x) => has(x, sel.id));
     detail = `<div class="sec" style="margin-top:12px"><div class="card-h"><h3 style="margin:0;flex:1">${esc(sel.nom)}</h3><a class="btn sm" href="${esc(sel.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Notion</a><button class="iconbtn" data-thsel="" aria-label="Fermer le détail">${ic("close", "ic-sm")}</button></div>
       <p class="small muted">${sel.debut ? `Du ${esc(fd(sel.debut))} au ${esc(fd(sel.fin))}` : "Sans dates"} · ${ta.length} action${ta.length > 1 ? "s" : ""} · ${ti.length} échange${ti.length > 1 ? "s" : ""}</p>
-      <div class="pgrid"><div><h3>Actions</h3>${ta.length ? `<div class="list">${ta.map((x) => `<a class="row" href="#/todo/${x.id}"><div class="rm"><div class="rt ${isDone(x) ? "strike" : ""}">${esc(x.nom)}</div><div class="ameta">${etatChip(x.etat, isDone(x))}</div></div><div class="rr">${isDone(x) ? "" : due(x.echeance)}</div></a>`).join("")}</div>` : `<p class="empty">Aucune action.</p>`}</div>
+      <div class="pgrid"><div><h3>Actions</h3>${ta.length ? `<div class="list">${ta.map((x) => `${isDone(x) ? "" : `<div class="xrow">`}<a class="row" href="#/todo/${x.id}"><div class="rm"><div class="rt ${isDone(x) ? "strike" : ""}">${esc(x.nom)}</div><div class="ameta">${etatChip(x.etat, isDone(x))}</div></div><div class="rr">${isDone(x) ? "" : due(x.echeance)}</div></a>${isDone(x) ? "" : `${croixAnnuler(x)}</div>`}`).join("")}</div>` : `<p class="empty">Aucune action.</p>`}</div>
       <div><h3>Échanges</h3>${ti.length ? `<div class="list">${ti.map((i) => `<a class="row" href="${esc(i.url)}" target="_blank" rel="noopener"><div class="rm"><div class="rt">${esc(i.titre)}</div><div class="rs">${esc(fd(i.date))}</div></div>${ic("ext", "ic-sm")}</a>`).join("")}</div>` : `<p class="empty">Aucun échange rattaché à cette initiative.</p>`}</div></div></div>`;
   }
   return `<div class="bar" style="margin-bottom:8px"><span class="small muted" style="flex:1;min-width:160px">Touche une initiative pour la masquer ou l'afficher, son nom pour le détail.</span><label class="chk-l"><input type="checkbox" data-thnone="1" ${S.thNone ? "checked" : ""}> Sans initiative</label></div>

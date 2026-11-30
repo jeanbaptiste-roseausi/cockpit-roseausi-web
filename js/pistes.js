@@ -1,6 +1,7 @@
 // Vue « Prospection » (lot 2) : pilotage (entonnoir par étape et par origine, relances dues, pistes sans
 // prochaine action, effort commercial 2027), tableau par étape avec glisser-déposer, liste, et fiche piste
 // plein écran. Les chiffres viennent de la fonction pistes : la pondération est celle des formules Notion.
+import { croixAnnuler } from "./annuler.js";
 import { pistesApi, todoApi, projetsIndex } from "./api.js";
 import { contactIndex, invalidateACreer, refreshContacts } from "./contacts.js";
 import { invalidateReseau } from "./reseau.js";
@@ -576,7 +577,18 @@ function reperes(p) {
 const taskRow = (t, busy) => { const d = isDone(t); return `<div class="arow ${d ? "done" : ""}">
   <button class="chk ${d ? "done" : ""}" data-pitdone="${t.id}" ${busy ? "disabled" : ""} aria-label="${d ? "Rouvrir la tâche" : "Marquer comme terminée"}">${d ? ic("check", "ic-sm") : ""}</button>
   <a class="am" href="#/todo/${t.id}"><div class="an">${esc(t.nom)}</div><div class="ameta">${!d && t.prio ? chip(t.prio, t.prio === "P1" ? "red" : "") : ""}${etatChip(t.etat, d)}${taSpan(t.typeAction)}</div></a>
-  ${d ? "" : due(t.echeance)}</div>`; };
+  ${d ? "" : due(t.echeance)}${d ? "" : croixAnnuler(t)}</div>`; };
+
+// Croix « Annuler la tâche » (30/11/2026, web/js/annuler.js) : la tâche suit son nouvel état dans la fiche ouverte.
+window.addEventListener("cockpit:tache-etat", (e) => {
+  const { id, etat } = e.detail || {};
+  const o = S.open;
+  if (!o?.p || o.isNew || !id) return;
+  const t = (o.p.taches || []).find((x) => x.id === id);
+  if (!t) return;
+  o.done.set(id, { ...(o.done.get(id) || t), etat });
+  renderDrawer();
+});
 
 // ---------------- Événements ----------------
 

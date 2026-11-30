@@ -1,6 +1,7 @@
 // Lot 5b (26/11/2026) : liaison Google, Réglages, À traiter, et blocs Google partagés (Ma journée, Journal,
 // fiche Contact). Chaque bloc Google se charge à part et dit sa source et son heure de lecture : une panne de
 // Google n'empêche pas le reste de la page de s'afficher. Rien ne s'envoie depuis le cockpit.
+import { croixAnnuler } from "./annuler.js";
 import { googleApi, googleAuthApi, journeeApi, journalApi } from "./api.js";
 import { esc, ic, fd, toast } from "./ui.js";
 import { monterCarteAppli } from "./appli.js";
@@ -189,6 +190,17 @@ function loadA(force = false) {
   if (force || !A.rattacher) { A.rattacher = { loading: true }; journalApi.list().then((d) => { A.rattacher = { data: d }; }).catch((e) => { A.rattacher = { error: e }; }).finally(renderA); }
 }
 
+
+// Croix « Annuler la tâche » (30/11/2026, web/js/annuler.js) : la tâche suit son nouvel état dans la fiche ouverte.
+window.addEventListener("cockpit:tache-etat", (e) => {
+  const { id, etat } = e.detail || {};
+  if (!id || !A.relire?.data?.relire) return;
+  // Une tâche annulée sort de la file ; rétablie, elle revient à la lecture suivante.
+  if (etat === "Annulé") A.relire.data = { ...A.relire.data, relire: A.relire.data.relire.filter((t) => t.id !== id) };
+  else if (aHost?.isConnected) { loadA(true); return; }
+  renderA();
+});
+
 function renderA() {
   if (!aHost || !aHost.isConnected) return;
   const m = gread("a-traiter", googleApi.aTraiter, renderA);
@@ -207,7 +219,7 @@ function renderA() {
     <div class="grid2" style="margin-top:14px">
     <section class="card"><div class="card-h"><h2>À relire</h2>${rl ? `<span class="count">${relire.length}</span>` : ""}<a class="lnk" href="#/todo">TO DO</a></div>
       <p class="small muted" style="margin-bottom:6px">Tâches TO DO à l'état « Prêt à relire », depuis le miroir de Notion.</p>
-      ${A.relire?.error ? `<p class="empty">${esc(A.relire.error.message)}</p>` : !rl ? `<p class="empty">Chargement…</p>` : `<div class="list">${relire.map((t) => `<a class="row" href="#/todo/${t.id}"><div class="rm"><div class="rt">${esc(t.nom)}</div></div><div class="rr">${t.echeance ? `<span class="due">${esc(fd(t.echeance))}</span>` : ""}</div></a>`).join("") || `<p class="empty">Rien à relire.</p>`}</div>`}</section>
+      ${A.relire?.error ? `<p class="empty">${esc(A.relire.error.message)}</p>` : !rl ? `<p class="empty">Chargement…</p>` : `<div class="list">${relire.map((t) => `<div class="xrow"><a class="row" href="#/todo/${t.id}"><div class="rm"><div class="rt">${esc(t.nom)}</div></div><div class="rr">${t.echeance ? `<span class="due">${esc(fd(t.echeance))}</span>` : ""}</div></a>${croixAnnuler(t)}</div>`).join("") || `<p class="empty">Rien à relire.</p>`}</div>`}</section>
     <section class="card"><div class="card-h"><h2>À rattacher</h2>${rt ? `<span class="count">${rt.entrees.filter((e) => !e.projets.length && !e.pistes.length).length}</span>` : ""}<a class="lnk" href="#/journal">Journal</a></div>
       <p class="small muted" style="margin-bottom:6px">Entrées du Journal de bord sans projet ni piste. Ouvre l'entrée pour la rattacher.</p>
       ${A.rattacher?.error ? `<p class="empty">${esc(A.rattacher.error.message)}</p>` : !rt ? `<p class="empty">Chargement…</p>` : `<div class="list">${rattacher.map((e) => `<a class="row" href="#/journal/${e.id}"><div class="rm"><div class="rt">${esc(e.titre)}</div><div class="rs">${esc(fd(String(e.date).slice(0, 10)))}${e.format ? " · " + esc(String(e.format).replace(/^[^\p{L}\p{N}]+/u, "")) : ""}</div></div></a>`).join("") || `<p class="empty">Toutes les entrées sont rattachées.</p>`}</div>`}</section>

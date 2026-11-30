@@ -41,10 +41,10 @@ export function toast(msg, kind = "") {
 }
 
 /**
- * Message de confirmation avec « Annuler » pendant 6 secondes (artefact, toast(msg, undo)).
+ * Message de confirmation avec « Annuler » pendant 6 secondes (artefact, toast(msg, undo)), ou `ms`.
  * undo() refait le geste inverse dans Notion ; le message disparaît dès le clic.
  */
-export function toastUndo(msg, undo) {
+export function toastUndo(msg, undo, ms = 6000) {
   const t = $("#toast");
   t.textContent = msg;
   const b = document.createElement("button");
@@ -53,7 +53,7 @@ export function toastUndo(msg, undo) {
   t.append(b);
   t.className = "on undo";
   clearTimeout(toastT);
-  toastT = setTimeout(() => { t.className = ""; }, 6000);
+  toastT = setTimeout(() => { t.className = ""; }, ms);
 }
 
 // Le tiroir de fiche est partagé entre les vues : seule la vue qui l'a ouvert en dernier
@@ -101,7 +101,9 @@ function placerNotes() {
     let b = nav.querySelector("[data-notes-tab]");
     if (!b) {
       b = document.createElement("button"); b.type = "button"; b.dataset.notesTab = "1"; b.textContent = "Notes";
-      (nav.firstElementChild ? nav.firstElementChild.after(b) : nav.append(b));
+      // Après Synthèse, ou après Détail sur la fiche tâche (30/11/2026 : Détail juste après Synthèse).
+      const apresOnglet = nav.querySelector('[data-tsec="detail"]') || nav.firstElementChild;
+      (apresOnglet ? apresOnglet.after(b) : nav.append(b));
     }
     b.classList.toggle("on", notesOn); b.setAttribute("aria-current", String(notesOn));
     const apres = nav.nextElementSibling?.classList.contains("cbody") ? nav.nextElementSibling : nav;

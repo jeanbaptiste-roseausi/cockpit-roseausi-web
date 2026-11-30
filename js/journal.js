@@ -1,6 +1,7 @@
 // Vue « Journal » (lot 5a, 26/11/2026) : entrées du Journal de bord du miroir, par semaine ou en calendrier,
 // reliées aux contacts, pistes et projets. Fiche d'une entrée plein écran, onglets de l'artefact : Synthèse,
 // Compte rendu (corps de la page Notion, lu à la demande, 26/11/2026), Actions issues, Projet et initiative.
+import { croixAnnuler } from "./annuler.js";
 import { journalApi, googleApi } from "./api.js";
 import { interRow } from "./journee.js";
 import { jetonsHTML } from "./jetons.js";
@@ -234,8 +235,20 @@ function taskRow(t) {
   const d = isDone(t), e = S.open?.e;
   const pj = (t.projets || []).map((id) => e?.projetsNoms?.[id]).find(Boolean);
   return `<div class="arow ${d ? "done" : ""}"><button class="chk ${d ? "done" : ""}" data-jdone="${t.id}" ${S.busy ? "disabled" : ""} aria-label="${d ? "Rouvrir la tâche" : "Marquer comme terminée"} : ${esc(t.nom)}">${d ? ic("check", "ic-sm") : ""}</button>
-    <a class="am" href="#/todo/${t.id}"><div class="an">${esc(t.nom)}</div><div class="ameta chips">${t.prio === "P1" && !d ? chip("P1", "red") : ""}${etatChip(t.etat)}${pj ? `<span class="chip pj">${ic("folder", "ic-sm")}${esc(pj)}</span>` : ""}${taSpan(t.typeAction)}</div></a>${t.echeance ? `<span class="due">${esc(fd(t.echeance))}</span>` : ""}</div>`;
+    <a class="am" href="#/todo/${t.id}"><div class="an">${esc(t.nom)}</div><div class="ameta chips">${t.prio === "P1" && !d ? chip("P1", "red") : ""}${etatChip(t.etat)}${pj ? `<span class="chip pj">${ic("folder", "ic-sm")}${esc(pj)}</span>` : ""}${taSpan(t.typeAction)}</div></a>${t.echeance ? `<span class="due">${esc(fd(t.echeance))}</span>` : ""}${d ? "" : croixAnnuler(t)}</div>`;
 }
+
+// Croix « Annuler la tâche » (30/11/2026, web/js/annuler.js) : la tâche suit son nouvel état dans la fiche ouverte.
+window.addEventListener("cockpit:tache-etat", (e) => {
+  const { id, etat } = e.detail || {};
+  const o = S.open;
+  if (!o || !Array.isArray(o.actions) || !id) return;
+  const t = o.actions.find((x) => x.id === id);
+  if (!t) return;
+  t.etat = etat;
+  renderDrawer();
+});
+
 
 // « La piste de cet échange est devenue le projet … » (relSuggest de l'artefact).
 const suggestions = (e) => (e.suggestions || []).map((x) => `<div class="banner info">${ic("folder", "ic-sm")}<span>La piste de cet échange est devenue le projet <b>${esc(x.nom)}</b>.</span><button class="btn sm pri" data-jrelpj="${x.id}" ${S.busy ? "disabled" : ""}>Rattacher au projet</button></div>`).join("");

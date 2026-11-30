@@ -160,13 +160,46 @@ export const niveauPlafond = (cout, plafond) => !(plafond > 0) ? "crit" : cout >
 const jetons = (e) => e.jetons_entree + e.jetons_sortie + e.jetons_cache_lecture + e.jetons_cache_ecriture;
 const heure = (iso) => { const d = new Date(iso); return `${fd(iso)} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
 
-/** Texte de l'agent : paragraphes et listes simples, tout échappé. */
+/**
+ * Markdown en ligne de l'agent (30/11/2026, artefact `8f56`, mdToHtml) : **gras**, *italique*, `code` et liens
+ * [texte](https://…) ouverts dans un nouvel onglet. Tout est échappé d'abord : aucun HTML de l'agent n'est injecté,
+ * seules ces balises sont posées par la page. Un lien qui n'est pas en http ou https reste du texte.
+ */
+export function mdInline(s) {
+  const mis = [];
+  const garder = (html) => { mis.push(html); return `\u0000${mis.length - 1}\u0000`; };
+  const forme = (h) => h
+    .replace(/\*\*(?=\S)([^*\n]+?)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^\w])__(?=[^\s_])([^_\n]*?[^\s_])__(?!\w)/g, "$1<b>$2</b>")
+    .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])/g, "$1<i>$2</i>")
+    .replace(/(^|[^\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?!\w)/g, "$1<i>$2</i>");
+  let h = esc(s)
+    .replace(/`([^`\n]+)`/g, (_, c) => garder(`<code>${c}</code>`))
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => garder(`<a href="${u}" target="_blank" rel="noopener">${forme(t)}</a>`));
+  h = forme(h);
+  return h.replace(/\u0000(\d+)\u0000/g, (_, n) => mis[Number(n)]);
+}
+
+/** Texte de l'agent : paragraphes, listes simples, titres ## rendus en gras, Markdown en ligne (mdInline). */
 function texte(t) {
-  const blocs = String(t || "").split(/\n{2,}/);
+  const blocs = String(t || "").replace(/\r\n/g, "\n").split(/\n{2,}/);
   return blocs.map((b) => {
-    const l = b.split("\n");
-    if (l.every((x) => /^\s*[-•]\s+/.test(x))) return `<ul>${l.map((x) => `<li>${esc(x.replace(/^\s*[-•]\s+/, ""))}</li>`).join("")}</ul>`;
-    return `<p>${l.map(esc).join("<br>")}</p>`;
+    const l = b.split("\n").filter((x, k, all) => x.trim() || (k > 0 && k < all.length - 1));
+    if (!l.length) return "";
+    const out = [];
+    let liste = null;
+    const fermer = () => { if (liste) { out.push(`</${liste}>`); liste = null; } };
+    let para = [];
+    const vider = () => { if (para.length) { out.push(`<p>${para.map(mdInline).join("<br>")}</p>`); para = []; } };
+    for (const x of l) {
+      let m;
+      if ((m = x.match(/^\s*#{1,6}\s+(.+?)\s*#*\s*$/))) { vider(); fermer(); out.push(`<p class="ag-h"><b>${mdInline(m[1].replace(/^\*\*(.*)\*\*$/, "$1"))}</b></p>`); continue; }
+      if ((m = x.match(/^\s*[-•*]\s+(.*)$/))) { vider(); if (liste !== "ul") { fermer(); out.push("<ul>"); liste = "ul"; } out.push(`<li>${mdInline(m[1])}</li>`); continue; }
+      if ((m = x.match(/^\s*\d+[.)]\s+(.*)$/))) { vider(); if (liste !== "ol") { fermer(); out.push("<ol>"); liste = "ol"; } out.push(`<li>${mdInline(m[1])}</li>`); continue; }
+      fermer(); para.push(x);
+    }
+    vider(); fermer();
+    return out.join("");
   }).join("");
 }
 
@@ -184,7 +217,10 @@ function actionHTML(a) {
   else if (a.genre === "creer_contact") quoi = `Contact créé : ${lien(a)}`;
   else if (a.genre === "corps") {
     const n = a.nouvelle || {};
-    quoi = `${n.op === "remplacer" ? "Réécrit" : "Ajouté"} dans <b>${esc(a.propriete || "le corps")}</b> de ${lien(a)} : <span class="ag-diff">${n.op === "remplacer" ? `<del>${esc(val(n.avant))}</del> ${ic("arrow", "ic-sm")} ` : ""}<ins>${esc(val(n.texte))}</ins></span>`;
+    // Page Contexte (30/11/2026) : avant et après en entier (une ligne d'engagement dépasse souvent 80 signes).
+    const long = (v) => { const x = String(v ?? ""); return x.length > 400 ? x.slice(0, 400) + "…" : x || "vide"; };
+    if (n.op === "contexte") quoi = `${n.coche_apres && !n.coche_avant ? "Engagement tenu" : "Corrigé"} dans la <b>${esc(a.propriete || "page Contexte")}</b> de ${lien(a)} : <span class="ag-diff"><del>${esc(long(n.avant ?? a.ancienne))}</del> ${ic("arrow", "ic-sm")} <ins>${esc(long(n.apres ?? n.texte))}</ins></span>`;
+    else quoi = `${n.op === "remplacer" ? "Réécrit" : "Ajouté"} dans <b>${esc(a.propriete || "le corps")}</b> de ${lien(a)} : <span class="ag-diff">${n.op === "remplacer" ? `<del>${esc(val(n.avant))}</del> ${ic("arrow", "ic-sm")} ` : ""}<ins>${esc(val(n.texte))}</ins></span>`;
   }
   else if (a.genre === "ajouter_contexte") quoi = `Ajouté à la ${esc(a.propriete || "page Contexte")} de ${lien(a)} : <span class="ag-diff"><ins>${esc(val(a.nouvelle))}</ins></span>`;
   else if (a.genre === "relier") {
@@ -198,7 +234,7 @@ function actionHTML(a) {
     : a.statut === "proposee" ? `<button class="btn sm pri" data-ag-appliquer="${a.id}">${ic("check", "ic-sm")}Appliquer</button>`
     : a.statut === "annulee" ? `<span class="chip">Annulée</span>` : a.statut === "appliquee" ? `<span class="chip c-good">Appliquée</span>`
     : a.statut === "refusee" ? `<span class="chip c-crit">Refusée</span>` : "";
-  return `<li class="ag-act s-${a.statut}"><div class="ag-act-t"><span>${quoi}</span>${a.statut === "refusee" && a.erreur ? `<small>${esc(a.erreur)}</small>` : ""}${a.decision && a.statut !== "refusee" ? `<small>Décision : ${esc(a.decision)}</small>` : ""}</div>${btn}</li>`;
+  return `<li class="ag-act s-${a.statut}"><div class="ag-act-t"><span>${quoi}</span>${a.statut === "refusee" && a.erreur ? `<small>${esc(a.erreur)}</small>` : ""}${a.decision && a.statut !== "refusee" ? `<small>Décision : ${mdInline(a.decision)}</small>` : ""}</div>${btn}</li>`;
 }
 
 /** Une ligne d'un geste groupé : case à cocher tant qu'elle est prévue, puis son état et Annuler. */
@@ -228,7 +264,7 @@ function groupeHTML(g, s) {
   const busy = s.busy || !!s.prog;
   return `<div class="ag-grp" data-grp="${g.id}">
     <div class="ag-grp-h">${ic("layers", "ic-sm")}<b>${esc(g.titre)}</b><span class="chip">${fiches} fiche${fiches > 1 ? "s" : ""}</span></div>
-    ${g.decision ? `<small class="muted">Décision : ${esc(g.decision)}</small>` : ""}
+    ${g.decision ? `<small class="muted">Décision : ${mdInline(g.decision)}</small>` : ""}
     ${prevues.length ? `<p class="small ag-grp-aide">Rien n'est écrit tant que tu n'as pas cliqué Appliquer. Décoche les lignes à laisser de côté.</p>` : ""}
     <ul class="ag-gls">${g.lignes.map((l) => ligneHTML(g, l)).join("")}</ul>
     ${bilan ? `<p class="small muted">${esc(bilan)}</p>` : ""}
@@ -339,7 +375,7 @@ async function partirMail(c, n, essai = 0) {
 function trouverMail(s, n) { return (Array.isArray(s.fil) ? s.fil : []).flatMap((e) => e.actions || []).find((a) => a.id === n); }
 
 /** Étapes : en direct pendant l'échange (la dernière en cours clignote), repliées après la réponse. */
-const etapeLi = (e, cur) => `<li class="${e.ecrit ? "ok" : ""}${e.fin && e.ok === false ? " ko" : ""}${cur ? " cur" : ""}"><i aria-hidden="true"></i><span>${esc(e.t || "Étape de l'agent")}</span></li>`;
+const etapeLi = (e, cur) => `<li class="${e.ecrit ? "ok" : ""}${e.fin && e.ok === false ? " ko" : ""}${cur ? " cur" : ""}"><i aria-hidden="true"></i><span>${mdInline(e.t || "Étape de l'agent")}</span></li>`;
 const etapesRepliees = (l) => l?.length ? `<details class="ag-steps"><summary>${l.length} étape${l.length > 1 ? "s" : ""}</summary><ol>${l.map((e) => etapeLi(e)).join("")}</ol></details>` : "";
 function liveHTML(s) {
   const l = s.etapes || [];
@@ -371,7 +407,7 @@ function filHTML(c, s, ou) {
     : c.type === "echange"
     ? `<p class="ag-intro">L'agent de cet échange, avec son propre fil. Il lit l'échange et son compte rendu, ses contacts, sa piste et son projet. Il peut créer les actions qui en découlent (reliées à l'échange), rattacher l'échange à un projet, une piste ou un contact, et écrire ses champs. Chaque modification s'affiche avec un bouton Annuler. Il ne touche jamais à Mes notes et ne supprime rien.</p>`
     : c.type === "projet"
-    ? `<p class="ag-intro">L'agent du projet lit ses échanges du Journal de bord et sa page Contexte. Il écrit les champs du projet (état, météo, prochain jalon et sa date, retards des tiers, synthèse) et peut ajouter un point à la page Contexte. En Question, il te propose la mise à jour ; réponds oui pour qu'il la fasse. Chaque modification s'affiche ici avec un bouton Annuler et est notée au Journal de l'agent du projet. Il n'écrit pas ailleurs dans le corps de la page, ni dans Mes notes.</p>`
+    ? `<p class="ag-intro">L'agent du projet lit ses échanges du Journal de bord et sa page Contexte. Il écrit les champs du projet (état, prochain jalon et sa date, retards des tiers, synthèse). Il ajoute un point à la page Contexte ou y corrige un passage, par exemple un engagement de tiers tenu. En Question, il te propose la mise à jour ; réponds oui pour qu'il la fasse. Chaque modification s'affiche ici avec un bouton Annuler et est notée au Journal de l'agent du projet. Il n'écrit pas ailleurs dans le corps de la page, ni dans Mes notes.</p>`
     : `<p class="ag-intro">Un seul interlocuteur pour cette fiche. Il répond à tes questions et range tes remarques (champs, statut, replanification, tâche, contact, mise en lien). Sa mémoire est la fiche Notion elle-même, ${c.type === "contact" ? "sections Relation, Liens, Engagements en cours, Fil des échanges" : "sections État actuel, Décisions, Livrables"} et Journal de l'agent. Chaque modification s'affiche ici avec un bouton Annuler. Clore met la fiche à jour, Agent neuf repart d'un fil vide. Il ne touche jamais à Mes notes et ne supprime rien.</p>`;
   const list = s.fil === null ? `<p class="small muted">Chargement du fil…</p>`
     : s.fil === "erreur" ? `<div class="banner">${ic("alert", "ic-sm")}<span>Fil indisponible pour l'instant. <button class="lnk" data-ag-relire="1">Réessayer</button></span></div>`
@@ -393,7 +429,7 @@ function filHTML(c, s, ou) {
       <div class="ag-int" role="group" aria-label="Type de message">${Object.entries(TYPES).map(([k, x]) => `<button type="button" class="chip" data-ag-type="${k}" aria-pressed="${s.type === k}">${ic(x.ic, "ic-sm")}${x.l}</button>`).join("")}</div>
       <label class="sr" for="ag-in">Ton message à l'agent</label>
       <textarea id="ag-in" rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(tel() ? `${TYPES[s.type].l} pour l'agent` : TYPES[s.type].ph)}" ${s.busy ? "disabled" : ""}>${esc(s.draft)}</textarea>
-      <div class="ag-foot">${tel() ? "" : `<span class="small muted ag-kbd">Ctrl + Entrée pour envoyer</span>`}${s.busy && s.attente !== "enreg" ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button>` : `<button class="btn sm pri" type="submit" ${s.busy ? "disabled" : ""}>Envoyer</button>`}</div>
+      <div class="ag-foot">${tel() ? "" : `<span class="small muted ag-kbd">Entrée pour envoyer, Alt + Entrée pour aller à la ligne</span>`}${s.busy && s.attente !== "enreg" ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button>` : `<button class="btn sm pri" type="submit" ${s.busy ? "disabled" : ""}>Envoyer</button>`}</div>
     </form></div>`;
 }
 
@@ -863,7 +899,22 @@ function bindFil(root) {
   });
   root.addEventListener("input", (e) => { if (e.target.id === "ag-in") { st(cible().key).draft = e.target.value; grandir(e.target); } });
   root.addEventListener("submit", (e) => { if (e.target.closest("[data-ag-form]")) { e.preventDefault(); envoyer(); } });
-  root.addEventListener("keydown", (e) => { if (e.target.id === "ag-in" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); envoyer(); } });
+  // Saisie (30/11/2026) : sur ordinateur, Entrée envoie, Alt + Entrée et Maj + Entrée vont à la ligne (à la position du
+  // curseur), Ctrl + Entrée envoie toujours. Rien pendant une composition de saisie (accents, IME). Sur téléphone,
+  // Entrée va à la ligne et on envoie avec le bouton.
+  root.addEventListener("keydown", (e) => {
+    if (e.target.id !== "ag-in" || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); envoyer(); return; }
+    if (tel()) return;
+    if (e.altKey || e.shiftKey) {
+      e.preventDefault();
+      const t = e.target, a = t.selectionStart ?? t.value.length, z = t.selectionEnd ?? a;
+      t.setRangeText("\n", a, z, "end");
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    e.preventDefault(); envoyer();
+  });
 }
 
 /** Branché par app.js sur le panneau de droite de la fiche ; le panneau #agp est branché ici. */

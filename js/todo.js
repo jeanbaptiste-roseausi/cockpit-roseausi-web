@@ -5,6 +5,8 @@ import { contactIndex } from "./contacts.js";
 import { og } from "./origines.js";
 import { ppOpts, ppSel, ppDate, ppTxt, ppLink, ppBtn, ppBand, saFold, DUR_OPT, fmtMin } from "./props.js";
 import { jetonsHTML } from "./jetons.js";
+import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
+import { croixAnnuler } from "./annuler.js";
 import { $, esc, ic, nrm, fd, due, chip, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, etatLabel, isDone, ficheTop, renderSide, sideHTML, ficheTabs, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML } from "./ui.js";
 
 const PROSPECTION_PROJECT = "3e6a08ac559780ccb74ce21b2d7e2bbb"; // projet « Prospection » (filtre du POC)
@@ -144,7 +146,7 @@ function row(t) {
     <button class="chk ${d ? "done" : ""}" data-tdone="${t.id}" aria-label="${d ? "Rouvrir la tâche" : "Marquer comme terminée"}">${d ? ic("check", "ic-sm") : ""}</button>
     <a class="am" href="#/todo/${t.id}"><div class="an">${esc(t.nom)}</div>
       <div class="ameta">${prioChip(t)}${etatChip(t.etat)}${t.projets.slice(0, 1).map(projChip).join("")}${(t.pistesIds || []).slice(0, 1).map(pisteChip).join("")}${(t.themes || []).slice(0, 1).map(iniChip).join("")}${taSpan(t.typeAction)}</div></a>
-    ${d ? "" : due(t.echeance)}</div>`;
+    ${d ? "" : due(t.echeance)}${croixAnnuler(t)}</div>`;
 }
 
 // Kanban par état (repris du POC) : glisser une carte d'une colonne à l'autre change l'état dans Notion.
@@ -166,12 +168,24 @@ function kcard(t) {
   const d = isDone(t), late = !d && !!t.echeance && t.echeance.slice(0, 10) < todayParis(), p1 = !d && t.prio === "P1";
   const lien = t.projets.slice(0, 1).map(projChip).join("") || (t.pistesIds || []).slice(0, 1).map(pisteChip).join("");
   const flag = late ? "En retard" : p1 ? "Priorité P1" : "";
-  return `<a class="pcard acard${late ? " is-late" : p1 ? " is-p1" : ""}" href="#/todo/${t.id}" draggable="true" data-drag="${t.id}"${flag ? ` title="${flag}"` : ""}>
+  // Croix « Annuler la tâche » (30/11/2026) : posée sur la carte, hors du lien (elle n'ouvre pas la fiche).
+  const x = croixAnnuler(t);
+  const card = `<a class="pcard acard${late ? " is-late" : p1 ? " is-p1" : ""}" href="#/todo/${t.id}"${x ? "" : ` draggable="true" data-drag="${t.id}"`}${flag ? ` title="${flag}"` : ""}>
   <div class="an">${esc(t.nom)}</div>
   <div class="acard-f">${lien}${due(t.echeance)}${taSpan(t.typeAction)}${prioChip(t)}${flag ? `<span class="sr">, ${flag}</span>` : ""}</div></a>`;
+  return x ? `<div class="kwrap" draggable="true" data-drag="${t.id}">${card}${x}</div>` : card;
 }
 
 // ---------------- Écritures ----------------
+
+// Croix « Annuler la tâche » d'une liste, ici ou dans une autre vue (30/11/2026) : la tâche suit son nouvel état.
+window.addEventListener("cockpit:tache-etat", (e) => {
+  const { task } = e.detail || {};
+  if (!task) return;
+  applyTask(task);
+  if (S.open?.id === task.id && !S.open.isNew) { S.open.task = task; renderDrawer(); }
+  render();
+});
 
 function applyTask(task) {
   const { id, nom, etat, prio, echeance, typeAction, bloc, projets: pr, contacts, pistes, pistesIds, themes, blocDeduit, texte, creeParAgent, modifie } = task;
@@ -205,7 +219,9 @@ async function toggleDone(id, btn) {
 async function openTask(id) {
   const fromList = (S.items || []).concat(S.done || []).find((t) => t.id === id);
   const sec = S.open?.id === id ? S.open.sec : "synthese";
-  S.open = { id, task: fromList ? { ...fromList, partial: true } : null, values: null, saving: new Set(), error: null, sec };
+  // Fiche relue (l'agent a écrit) : le Détail déjà lu reste affiché et se relit en arrière-plan.
+  const detail = S.open?.id === id && S.open.detail ? S.open.detail : undefined;
+  S.open = { id, task: fromList ? { ...fromList, partial: true } : null, values: null, saving: new Set(), error: null, sec, detail, detailVieux: !!detail };
   setDrawerOwner("todo");
   renderDrawer();
   try {
@@ -225,7 +241,7 @@ let contactsCache = [];
 async function contactsList() { try { contactsCache = await contactIndex(); } catch { /* */ } return contactsCache; }
 contactsList.sync = () => contactsCache;
 
-const SECS = { synthese: "Synthèse", modifier: "Modifier", liens: "Projet et initiative" };
+const SECS = { synthese: "Synthèse", detail: "Détail", modifier: "Modifier", liens: "Projet et initiative" };
 
 function renderDrawer() {
   const o = S.open;
@@ -248,6 +264,7 @@ function renderDrawer() {
   const cur = SECS[o.sec] ? o.sec : "synthese";
   const body = {
     synthese: () => synthese(o),
+    detail: () => detailSec(o),
     modifier: () => `<h3 class="sh" style="margin-top:0">État</h3>
       <div class="statusbar" role="group" aria-label="Changer l'état">${states.map((s) => `<button class="${s === t.etat ? "on" : ""}" data-tstate="${esc(s)}" ${s === t.etat || o.saving.has("État") ? "disabled" : ""} aria-pressed="${s === t.etat}">${esc(etatLabel(s))}</button>`).join("")}</div>
       <h3 class="sh">Champs</h3>${o.values ? form(o) : `<p class="empty">Chargement des champs…</p>`}
@@ -264,8 +281,28 @@ function renderDrawer() {
       <span class="ifmt">${ic("todo")}</span><div style="flex:1;min-width:0"><h1 class="${d ? "strike" : ""}">${esc(t.nom)}</h1>
       ${band(o, nameOfProj)}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
-    ${ficheTabs([["synthese", SECS.synthese], ["modifier", SECS.modifier], ["liens", SECS.liens, t.projets.length + t.contacts.length]], cur, "data-tsec")}
+    ${ficheTabs([["synthese", SECS.synthese], ["detail", SECS.detail], ["modifier", SECS.modifier], ["liens", window.matchMedia("(max-width: 900px)").matches ? "Projet" : SECS.liens, t.projets.length + t.contacts.length]], cur, "data-tsec")}
     <section class="cbody" aria-label="${SECS[cur]}">${body}</section>`);
+}
+
+// Onglet Détail (30/11/2026) : corps de la page Notion de la tâche (Brief, État actuel, Décisions, Livrables, Journal
+// de l'agent, brouillon…), rendu comme le compte rendu d'un échange, lu à l'ouverture de l'onglet. Lecture seule.
+async function loadDetail(o, frais = false, garder = false) {
+  if (frais) oublierBlocs(o.id);
+  o.detailVieux = false;
+  if (!garder) o.detail = null;
+  o.detailErr = null;
+  if (S.open === o && o.sec === "detail") renderDrawer();
+  try { const r = await todoApi.detail(o.id, frais); if (S.open === o) o.detail = r; }
+  catch (e) { if (S.open === o) { o.detail = false; o.detailErr = e.message; } }
+  if (S.open === o && o.sec === "detail") renderDrawer();
+}
+function detailSec(o) {
+  const t = o.task;
+  if (o.detail === undefined || o.detailVieux) setTimeout(() => { if (S.open === o && (o.detail === undefined || o.detailVieux)) loadDetail(o, false, !!o.detail); }, 0);
+  const url = t?.url || `https://www.notion.so/${nid(o.id)}`;
+  return `<p class="small muted dtl-h">Corps de la page Notion de la tâche, en lecture seule. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-tdetail="frais">${ic("refresh", "ic-sm")}Relire</button></p>
+    ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette tâche.", src: "todo" })}`;
 }
 
 // Estimation de la durée d'après le type d'action, tant que la durée n'est pas fixée (artefact, DUR_TA).
@@ -549,6 +586,7 @@ export function bindTodoDrawerEvents(root) {
     if (!ownsDrawer("todo") || !S.open || S.open.isNew) return;
     const sec = e.target.closest("[data-tsec]");
     if (sec) { S.open.sec = sec.dataset.tsec; renderDrawer(); root.scrollTop = 0; return; }
+    if (e.target.closest("[data-tdetail]")) { loadDetail(S.open, true); return; }
     const st = e.target.closest("[data-tstate]");
     if (st) { const s = st.dataset.tstate; saving("État", () => update(S.open.id, { "État": s }, `État : ${etatLabel(s)}.`)); return; }
   });
@@ -558,6 +596,7 @@ export function bindTodoDrawerEvents(root) {
     if (el.dataset?.tprop) { saveField(el); return; }
     if (el.dataset?.tini) { const v = el.value; saving(THEME_REL, () => update(S.open.id, { [THEME_REL]: { set: v ? [v] : [] } }, v ? "Initiative enregistrée dans Notion." : "Initiative retirée dans Notion.")); return; }
   });
+  bindContenu(root, () => { if (ownsDrawer("todo") && S.open?.sec === "detail") renderDrawer(); }, "todo");
   root.addEventListener("submit", (e) => {
     if (e.target.id === "tn-form") { e.preventDefault(); submitNew(e.target); }
   });

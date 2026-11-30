@@ -1,5 +1,6 @@
 // Vue « Contacts » : liste des contacts actifs et fiche modifiable.
 // Chaque vue du cockpit expose la même interface : { id, label, icon, render(), open(id) }.
+import { croixAnnuler } from "./annuler.js";
 import { contactsApi, todoApi, projetsIndex, pistesApi, reseauApi, googleApi } from "./api.js";
 import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, parcChip, taSpan, syncOf, syncSpan, staleBanner, natureChip, setNoteSaver , swapHTML, toastUndo, fmtIcon, initials } from "./ui.js";
 import { invalidateReseau, pLab, pCol, lab, toastLien } from "./reseau.js";
@@ -467,7 +468,19 @@ function egoSVG(o, z) {
   return s;
 }
 
-const taskRow = (x) => `<a class="row" href="#/todo/${x.id}"><div class="rm"><div class="rt ${isDone(x) ? "strike" : ""}">${esc(x.nom)}</div>
+// Croix « Annuler la tâche » (30/11/2026) hors du lien de la ligne.
+const taskRow = (x) => { const c = croixAnnuler(x), r = taskRowA(x); return c ? `<div class="xrow">${r}${c}</div>` : r; };
+// Croix « Annuler la tâche » (30/11/2026, web/js/annuler.js) : la tâche suit son nouvel état dans la fiche ouverte.
+window.addEventListener("cockpit:tache-etat", (e) => {
+  const { id, etat } = e.detail || {};
+  const o = S.open;
+  if (!o || o.isNew || !Array.isArray(o.tasks) || !id) return;
+  const t = o.tasks.find((x) => x.id === id);
+  if (!t) return;
+  t.etat = etat;
+  renderDrawer();
+});
+const taskRowA = (x) => `<a class="row" href="#/todo/${x.id}"><div class="rm"><div class="rt ${isDone(x) ? "strike" : ""}">${esc(x.nom)}</div>
     <div class="ameta">${x.prio === "P1" && !isDone(x) ? chip("P1", "red") : ""}${etatChip(x.etat, isDone(x))}${taSpan(x.typeAction)}</div></div><div class="rr">${isDone(x) ? "" : due(x.echeance)}</div></a>`;
 
 function tasksSection(o) {

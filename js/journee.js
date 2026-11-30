@@ -7,6 +7,7 @@
 // Sans brief du jour, bandeau « Pas encore de brief ce matin » et journée calculée depuis TO DO.
 import { journeeApi, todoApi, googleApi, projetsIndex } from "./api.js";
 import { segsHTML } from "./contenu.js";
+import { croixAnnuler } from "./annuler.js";
 import { gread, gstate, gsrc, rdvRow, filRow, jourLabel } from "./google.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip } from "./ui.js";
 
@@ -66,11 +67,15 @@ function dayRow(d, t, { done = false } = {}) {
     <div class="rm"><div class="rt">${done ? `<span class="dbadge">${ic("check", "ic-sm")}${t.etat === "Annulé" ? "Annulée" : "Faite"}</span>` : ""}<a class="lnk ttl" href="#/todo/${t.id}">${esc(t.nom)}</a></div>
       <div class="chips" style="margin-top:6px">${prioChip(t)}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}<span class="eff">${fmtMin(t.duree)}${t.dureeEstimee ? " estimées" : ""}</span>
         ${!done ? `<label class="chip echchip ${late ? "c-crit" : ""}" title="Changer l'échéance">${late ? "En retard, " : t.echeance === d.date ? "Aujourd'hui, " : ""}${t.echeance ? esc(fd(t.echeance)) : "Sans échéance"}<input type="date" data-jech="${t.id}" value="${esc(t.echeance || "")}" ${busy ? "disabled" : ""} aria-label="Changer l'échéance de ${esc(t.nom)}"></label>` : t.echeance ? `<span class="chip">${esc(fd(t.echeance))}</span>` : ""}</div></div>
-    <div class="rr">${t.brouillon ? `<a class="btn sm ${t.bloc === "Prêt à envoyer" ? "pri" : ""}" href="${esc(t.brouillon)}" target="_blank" rel="noopener">Brouillon</a>` : `<a class="btn sm" href="#/todo/${t.id}">Ouvrir</a>`}</div></div>`;
+    <div class="rr"><div class="rr-x">${done ? "" : croixAnnuler(t)}${t.brouillon ? `<a class="btn sm ${t.bloc === "Prêt à envoyer" ? "pri" : ""}" href="${esc(t.brouillon)}" target="_blank" rel="noopener">Brouillon</a>` : `<a class="btn sm" href="#/todo/${t.id}">Ouvrir</a>`}</div></div></div>`;
 }
 
 /** Ligne courte (listes des voyants, prêtes à relire). */
-const miniTask = (d, t) => `<a class="row" href="#/todo/${t.id}"><div class="rm"><div class="rt">${esc(t.nom)}</div><div class="chips" style="margin-top:4px">${prioChip(t)}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><div class="rr">${t.echeance ? `<span class="due ${t.echeance < d.date ? "late" : t.echeance === d.date ? "today" : ""}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span>` : `<span class="small muted">Sans échéance</span>`}</div></a>`;
+// Croix « Annuler la tâche » (30/11/2026) hors du lien de la ligne, pour ne pas l'ouvrir.
+const miniTask = (d, t) => { const x = croixAnnuler(t); const r = miniTaskRow(d, t); return x ? `<div class="xrow">${r}${x}</div>` : r; };
+// Ligne cliquable sans lien englobant (30/11/2026) : ses pastilles de projet et de piste sont des liens, et un lien
+// dans un lien casse la ligne. Le titre est le lien, le reste de la ligne ouvre la tâche (data-rowhref).
+const miniTaskRow = (d, t) => `<div class="row" data-rowhref="#/todo/${t.id}"><div class="rm"><div class="rt"><a class="ttl" href="#/todo/${t.id}">${esc(t.nom)}</a></div><div class="chips" style="margin-top:4px">${prioChip(t)}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><div class="rr">${t.echeance ? `<span class="due ${t.echeance < d.date ? "late" : t.echeance === d.date ? "today" : ""}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span>` : `<span class="small muted">Sans échéance</span>`}</div></div>`;
 const miniMission = (m) => `<a class="row" href="#/projets/${m.id}"><div class="rm"><div class="rt">${esc(m.nom)}</div><div class="rs">${m.meteo ? esc(lab(m.meteo)) : "Météo non renseignée"}</div></div><div class="rr"><b class="${m.niveau === "crit" ? "neg" : ""}">${Math.round((m.consomme ?? 0) * 100)} %</b></div></a>`;
 
 function voyant(v) {
@@ -138,7 +143,7 @@ function briefRow(b, it, k) {
     <div class="rm"><div class="rt">${badges}${titre}</div>${sub && sub !== title ? `<div class="rs">${esc(sub.length > 220 ? sub.slice(0, 217) + "…" : sub)}</div>` : ""}
       <div class="chips" style="margin-top:6px">${a ? prioChip(a) + pjChip(b, a.projets) + piChip(b, a.pistes) : ""}<span class="eff">${fmtMin(it.duree)}${it.estimee ? " estimées" : ""}</span>${a && !it.faite ? `<label class="chip echchip ${late ? "c-crit" : ""}" title="Changer l'échéance">${late ? "En retard, " : it.echeance === b.date ? "Aujourd'hui, " : ""}${it.echeance ? esc(fd(it.echeance)) : "Sans échéance"}<input type="date" data-jech="${a.id}" value="${esc(it.echeance || "")}" ${busy ? "disabled" : ""} aria-label="Changer l'échéance de ${esc(title)}"></label>` : it.echeance ? `<span class="chip">${esc(fd(it.echeance))}</span>` : ""}${linkedChips(it.autres || [])}</div>
       ${open ? lignePanel(b, l, it.sec, { cochee: it.faite, coche_le: it.coche_le, commentaire_le: it.commentaire_le }) : ""}</div>
-    <div class="rr">${it.brouillon ? `<a class="btn sm ${it.couloir === "Prêt à envoyer" ? "pri" : ""}" href="${esc(it.brouillon)}" target="_blank" rel="noopener">Brouillon</a>` : a ? `<a class="btn sm" href="#/todo/${a.id}">Ouvrir</a>` : `<button class="btn sm" data-blopen="${l.id}">${open ? "Fermer" : "Ouvrir"}</button>`}</div></div>`;
+    <div class="rr"><div class="rr-x">${a && !it.faite ? croixAnnuler(a) : ""}${it.brouillon ? `<a class="btn sm ${it.couloir === "Prêt à envoyer" ? "pri" : ""}" href="${esc(it.brouillon)}" target="_blank" rel="noopener">Brouillon</a>` : a ? `<a class="btn sm" href="#/todo/${a.id}">Ouvrir</a>` : `<button class="btn sm" data-blopen="${l.id}">${open ? "Fermer" : "Ouvrir"}</button>`}</div></div></div>`;
 }
 
 function sideList(b, c) {
@@ -151,8 +156,9 @@ function sideList(b, c) {
     const ck = c.cochable ? `<button class="chk ${r.faite ? "done" : ""}" ${r.tache ? `data-bsk="${r.tache.id}" data-to="${r.faite ? "A faire" : "Terminé"}"` : `data-blck="${l.id}" data-on="${r.faite ? "" : "1"}"`} ${busy ? "disabled" : ""} aria-label="${r.faite ? "Rouvrir" : "Marquer comme " + word.toLowerCase()}">${r.faite ? ic("check", "ic-sm") : ""}</button>` : "";
     const ouvre = !r.tache && J.ligne === l.id;
     const body = `${r.faite ? `<span class="dbadge ${r.tache && r.tache.etat === "Annulé" ? "annule" : ""}">${ic("check", "ic-sm")}${word}${!r.tache && r.coche_le ? " le " + esc(hmShort(r.coche_le)) : ""}</span>` : ""}<div class="dlt">${segsHTML(l.r, b.fiches)}</div>`;
-    return `<div class="dli ${r.faite ? "done" : ""} ${c.cochable ? "ckable" : ""}">${ck}<div class="dlb-w">${r.tache ? `<a class="dlb" href="#/todo/${r.tache.id}">${body}</a>` : `<div class="dlb" data-blopen="${l.id}" tabindex="0" role="button" aria-expanded="${ouvre}">${body}</div>`}
-      ${ouvre ? lignePanel(b, l, c.titre, { cochee: r.faite, coche_le: r.coche_le, commentaire_le: r.commentaire_le }) : ""}</div></div>`;
+    const x = r.tache && !r.faite ? croixAnnuler(r.tache) : "";
+    return `<div class="dli ${r.faite ? "done" : ""} ${c.cochable ? "ckable" : ""} ${x ? "hasx" : ""}">${ck}<div class="dlb-w">${r.tache ? `<a class="dlb" href="#/todo/${r.tache.id}">${body}</a>` : `<div class="dlb" data-blopen="${l.id}" tabindex="0" role="button" aria-expanded="${ouvre}">${body}</div>`}
+      ${ouvre ? lignePanel(b, l, c.titre, { cochee: r.faite, coche_le: r.coche_le, commentaire_le: r.commentaire_le }) : ""}</div>${x}</div>`;
   };
   const cnt = c.cochable ? (left ? `${left} restant${left > 1 ? "s" : ""} sur ${c.lignes.length}` : "Tout est traité") : c.lignes.length;
   return `<section class="card daycard"><div class="card-h"><h2>${esc(c.titre)}</h2><span class="count">${cnt}</span></div>
@@ -242,6 +248,13 @@ function renderJ() {
     <div class="dayside">${parts ? parts.side : todoSide}${googleSide}</div>
   </div>`;
 }
+
+// Croix « Annuler la tâche » (30/11/2026) : la journée et le brief sont relus, la ligne passe en « Annulée » ou sort.
+window.addEventListener("cockpit:tache-etat", () => {
+  if (eHost?.isConnected) loadE(true);
+  if (!jHost?.isConnected) return;
+  loadJ(true); if (J.b?.couloirs) loadB(true);
+});
 
 async function setTask(id, changes, msg) {
   J.busy.add(id); renderJ();
@@ -344,7 +357,8 @@ function renderE() {
   if (!d) { eHost.innerHTML = head + `<p>Chargement depuis le miroir de Notion…</p></section>`; return; }
   const sy = syncOf(d), k = d.kpis;
   const relRow = (r) => `<a class="row" href="#/pistes/${r.id}"><div class="rm"><div class="rt">${esc(r.nom.trim())}</div><div class="rs clamp2">${esc(r.tache.nom)}</div><div class="chips" style="margin-top:6px">${r.etape ? `<span class="chip">${esc(lab(r.etape))}</span>` : ""}${r.issue && lab(r.issue) !== "En cours" ? `<span class="chip">${esc(lab(r.issue))}</span>` : ""}</div></div><div class="rr"><span class="due ${r.tache.echeance < d.date ? "late" : r.tache.echeance === d.date ? "today" : ""}">${r.tache.echeance === d.date ? "Aujourd'hui" : esc(fd(r.tache.echeance))}</span>${stars(r.prio)}</div></a>`;
-  const actRow = (t) => `<a class="arow" href="#/todo/${t.id}"><div class="am"><div class="an">${esc(t.nom)}</div><div class="ameta chips">${t.prio === "P1" ? chip("P1", "red") : ""}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><span class="due ${t.echeance < d.date ? "late" : "today"}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span></a>`;
+  const actRow = (t) => `<div class="xrow">${actRowA(t)}${croixAnnuler(t)}</div>`;
+  const actRowA = (t) => `<div class="arow" data-rowhref="#/todo/${t.id}"><div class="am"><div class="an"><a class="ttl" href="#/todo/${t.id}">${esc(t.nom)}</a></div><div class="ameta chips">${t.prio === "P1" ? chip("P1", "red") : ""}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><span class="due ${t.echeance < d.date ? "late" : "today"}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span></div>`;
   eHost.innerHTML = head + `<p class="muted">${syncSpan(sy, true)}${E.loading ? ", mise à jour…" : ""}</p></section>
   ${staleBanner(sy)}
   <div class="kpis">
@@ -376,6 +390,8 @@ function renderE() {
 
 export function bindJourneeEvents(root) {
   root.addEventListener("click", (e) => {
+    const rh = e.target.closest("[data-rowhref]");
+    if (rh && !e.target.closest("a, button, input, label, select, textarea")) { location.hash = rh.dataset.rowhref; return; }
     const vy = e.target.closest("[data-jvy]");
     if (vy) { J.open = J.open === vy.dataset.jvy ? null : vy.dataset.jvy; renderJ(); return; }
     const ck = e.target.closest("[data-jck]");

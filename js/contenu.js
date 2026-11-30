@@ -3,7 +3,8 @@
 // Les blocs arrivent simplifiés de la fonction journal (GET /journal/:id/contenu) ; tout texte est échappé ici.
 // Les bascules (transcript) et les sous-pages se lisent quand on les ouvre (GET /journal/:id/contenu/:bloc).
 // 26/11/2026 : réutilisé pour l'onglet Mémoire de la fiche contact (GET /contacts/:id/memoire), via `src`.
-import { journalApi, contactsApi } from "./api.js";
+// 30/11/2026 : et pour l'onglet Détail de la fiche tâche (GET /todo/:id/detail).
+import { journalApi, contactsApi, todoApi } from "./api.js";
 import { esc, ic } from "./ui.js";
 
 const ROUTE = { contacts: "contacts", todo: "todo", projets: "projets", pistes: "pistes", journal: "journal" };
@@ -122,7 +123,7 @@ export function contenuHTML(c, o) {
   return `<div class="pgbody" data-pgentree="${esc(o.entree)}" data-pgsrc="${esc(o.src || "journal")}">${blocsHTML(c.blocs, ctx)}${c.tronque ? suite(ctx) : ""}</div>`;
 }
 
-const LIRE_BLOC = { journal: (e, b) => journalApi.bloc(e, b), contacts: (e, b) => contactsApi.memoireBloc(e, b) };
+const LIRE_BLOC = { journal: (e, b) => journalApi.bloc(e, b), contacts: (e, b) => contactsApi.memoireBloc(e, b), todo: (e, b) => todoApi.detailBloc(e, b) };
 
 /** Ouverture d'une bascule ou d'une sous-page : lecture à la demande, puis redessin par la vue. */
 export function bindContenu(root, redessiner, src = "journal") {

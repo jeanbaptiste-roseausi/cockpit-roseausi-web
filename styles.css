@@ -1170,3 +1170,32 @@ a.chip.pp:hover, button.chip.pp:hover { border-color: var(--teal); }
 .pa-u { font-weight: 700; color: var(--ink-muted); }
 .pa-dep { margin: 12px 0 4px; }
 @media (max-width: 900px) { .pa-l .btn, .pa-l input { min-height: 44px; } }
+
+/* Croix « Annuler la tâche » (30/11/2026) : sur chaque ligne de tâche ouverte, avant Ouvrir ou Brouillon. */
+.btn.xannul { padding: 0; width: 32px; height: 32px; min-width: 32px; flex: none; border-color: var(--line); color: var(--ink-muted); border-radius: 999px; }
+.btn.xannul:hover { border-color: var(--alert); color: var(--alert-strong); background: var(--alert-50); }
+.btn.xannul .ic { margin: 0; }
+.annulant { opacity: .5; pointer-events: none; }
+.rr .rr-x { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.arow > .xannul { margin-top: 2px; }
+.kwrap { position: relative; min-width: 0; }
+.kwrap > .acard { padding-right: 46px; }
+.kwrap > .xannul { position: absolute; top: 6px; right: 6px; }
+.kwrap.dragging > .acard { opacity: .45; }
+.xrow { display: flex; gap: 8px; align-items: flex-start; }
+.xrow > .row, .xrow > .arow { flex: 1; min-width: 0; }
+[data-rowhref] { cursor: pointer; }
+[data-rowhref] a.ttl { color: inherit; text-decoration: none; }
+[data-rowhref]:hover a.ttl { color: var(--teal-strong); }
+.xrow > .xannul { margin-top: 8px; }
+@media (max-width: 900px) {
+  .btn.xannul { width: 36px; height: 36px; min-width: 36px; }
+  .kwrap > .acard { padding-right: 50px; }
+}
+.dli.hasx { display: flex; gap: 10px; align-items: flex-start; }
+.dli.hasx > .xannul { margin-top: -2px; }
+/* Markdown en ligne de l'agent (30/11/2026) : gras, italique, code, liens, titres rendus en gras. */
+.ag-m.bot ol { padding-left: 20px; margin: 0; }
+.ag-m.bot p.ag-h { margin-top: 2px; }
+.ag-m code, .ag-steps code, .ag-live-steps code, .ag-act code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; background: var(--teal-25); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+.ag-m.bot a { color: var(--teal-strong); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
