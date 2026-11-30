@@ -1162,3 +1162,11 @@ a.chip.pp:hover, button.chip.pp:hover { border-color: var(--teal); }
 .mt-fl[disabled] { opacity: .3; cursor: default; }
 .mt-haut { transform: rotate(180deg); }
 .mt-msg .banner { margin-top: 10px; }
+
+/* Réglages, carte « Agents » : plafond mensuel des agents (30/11/2026). */
+.pa-form { max-width: 360px; }
+.pa-l { display: flex; align-items: center; gap: 8px; }
+.pa-l input { width: 110px; flex: 0 0 auto; }
+.pa-u { font-weight: 700; color: var(--ink-muted); }
+.pa-dep { margin: 12px 0 4px; }
+@media (max-width: 900px) { .pa-l .btn, .pa-l input { min-height: 44px; } }

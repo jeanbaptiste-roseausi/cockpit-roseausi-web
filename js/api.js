@@ -216,4 +216,6 @@ export const googleApi = {
 export const reglagesApi = {
   preferences: () => call("reglages", "/preferences"),
   enregistrer: (cle, valeur) => call("reglages", `/preferences/${encodeURIComponent(cle)}`, { method: "POST", body: { valeur } }),
+  // Plafond mensuel des agents et dépense du mois (30/11/2026).
+  agents: () => call("reglages", "/agents"),
 };

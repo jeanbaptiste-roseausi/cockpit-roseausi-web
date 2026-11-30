@@ -151,6 +151,12 @@ function ecranCourant(c) {
 const usd = (x) => `${Number(x || 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 const usdFin = (x) => `${Number(x || 0).toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 4 })} $`;
 const nb = (n) => Number(n || 0).toLocaleString("fr-FR");
+/** Plafond enregistré dans Réglages (30/11/2026) : les fils déjà chargés affichent tout de suite la nouvelle valeur. */
+export function plafondRegle(usd, cumul) {
+  for (const s of F.values()) if (s.info) { s.info = { ...s.info, plafondUsd: usd, ...(cumul ? { cumul: { ...s.info.cumul, ...cumul } } : {}) }; }
+}
+/** Niveau de la dépense du mois : "warn" à partir de 80 % du plafond, "crit" au plafond, "" sinon. */
+export const niveauPlafond = (cout, plafond) => !(plafond > 0) ? "crit" : cout >= plafond ? "crit" : cout >= 0.8 * plafond ? "warn" : "";
 const jetons = (e) => e.jetons_entree + e.jetons_sortie + e.jetons_cache_lecture + e.jetons_cache_ecriture;
 const heure = (iso) => { const d = new Date(iso); return `${fd(iso)} ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
 
@@ -238,7 +244,7 @@ function messageHTML(e, s) {
   if (e.auteur === "jb") {
     return `<div class="ag-m me"><span class="it">${esc(TYPES[e.type_message]?.l ?? "")}${e.ecran ? ` · ${esc(e.ecran)}` : ""}</span><span class="ag-txt">${esc(e.texte)}</span>${e.type_message === "livrable" && e.statut === "lot4" ? `<span class="ag-lot4">${ic("book", "ic-sm")}Enregistrée avant les livrables à la demande</span>` : ""}<span class="ag-when">${esc(heure(e.cree_le))}</span></div>`;
   }
-  if (e.auteur === "note") return `<p class="ag-note ${e.statut ? "n-" + esc(e.statut) : ""}">${esc(e.texte)}</p>`;
+  if (e.auteur === "note") return `<p class="ag-note ${e.statut ? "n-" + esc(e.statut) : ""}">${esc(e.texte)}${e.statut === "refus_plafond" ? ` <a class="lnk" href="#/reglages" data-ag-reglages>Ouvrir Réglages</a>` : ""}</p>`;
   const autres = (e.actions || []).filter((a) => !(a.genre === "mail" && a.statut !== "refusee"));
   const cartes = (e.actions || []).filter((a) => a.genre === "mail" && a.statut !== "refusee").map(mailHTML).join("");
   const liste = autres.length ? `<ul class="ag-acts">${autres.map(actionHTML).join("")}</ul>` : "";
@@ -353,9 +359,11 @@ function filHTML(c, s, ou) {
   const modeBtn = ou === "side" && tel()
     ? `<button class="btn sm ghost ag-mode" type="button" data-ag-mode="flottant" title="Afficher le fil dans une fenêtre flottante">${ic("float", "ic-sm")}Fenêtre</button>`
     : "";
-  const cumul = i ? `<span class="chip ag-cumul" title="Jetons et coût estimé ce mois, tous fils confondus. Plafond réglé côté serveur.">Ce mois ${nb(i.cumul.jetons)} jetons · ${usd(i.cumul.cout_usd)} sur ${usd(i.plafondUsd)}</span>` : "";
+  // Plafond réglable dans Réglages (30/11/2026) : couleur d'alerte à 80 %, rouge au plafond.
+  const niv = i ? niveauPlafond(i.cumul.cout_usd, i.plafondUsd) : "";
+  const cumul = i ? `<span class="chip ag-cumul${niv === "crit" ? " c-crit" : niv === "warn" ? " st-attente" : ""}" data-ag-niveau="${niv}" title="Jetons et coût estimé ce mois, tous fils confondus. Plafond réglé dans Réglages.">Ce mois ${nb(i.cumul.jetons)} jetons · ${usd(i.cumul.cout_usd)} sur ${usd(i.plafondUsd)}</span>` : "";
   const sansCle = i && !i.cle ? `<div class="banner info ag-cle">${ic("info", "ic-sm")}<span>L'agent attend sa clé API Anthropic. Tu peux déjà écrire : tes messages sont gardés et les demandes de livrable sont enregistrées.</span></div>` : "";
-  const plafond = i && i.cle && i.cumul.cout_usd >= i.plafondUsd ? `<div class="banner ag-cle">${ic("alert", "ic-sm")}<span>Plafond du mois atteint : l'agent ne répond plus jusqu'au mois prochain.</span></div>` : "";
+  const plafond = i && i.cle && i.cumul.cout_usd >= i.plafondUsd ? `<div class="banner ag-cle">${ic("alert", "ic-sm")}<span>Plafond mensuel des agents atteint (${usd(i.plafondUsd)}). Tu peux le relever dans <a class="lnk" href="#/reglages" data-ag-reglages>Réglages</a>.</span></div>` : "";
   const intro = c.type === "ecran"
     ? `<p class="ag-intro">L'agent de cet écran, avec son propre fil. Il voit ce que l'écran affiche, avec ses filtres, et répond aux questions qui traversent plusieurs fiches. Il écrit directement autant de fiches que ta demande en touche, statuts compris, avec une ligne et un bouton Annuler par fiche et par champ. Si tu veux voir la liste avant, demande-le, il te la montre et rien n'est écrit avant Appliquer. Il ne touche jamais à Mes notes et ne supprime rien.</p>`
     : c.type === "piste"
