@@ -25,6 +25,7 @@
 // l'envoie tel qu'il est). Rien ne part sans ce clic, ou sans « envoie » écrit par Jean-Baptiste dans le fil.
 import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast, setAgentHook } from "./ui.js";
+import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
 
 const TYPES = {
   question: { l: "Question", ic: "info", ph: "Pose ta question. L'agent répond sans rien modifier." },
@@ -208,6 +209,9 @@ const val = (v) => v == null || v === "" || (Array.isArray(v) && !v.length) ? "v
 const lien = (a) => a.cible_id ? `<a href="#/${["todo", "projets", "pistes", "journal"].includes(a.cible_base) ? a.cible_base : "contacts"}/${esc(a.cible_id)}">${esc(a.cible_nom || "la fiche")}</a>` : esc(a.cible_nom || "");
 const diff = (a) => `<span class="ag-diff"><del>${esc(val(a.ancienne))}</del> ${ic("arrow", "ic-sm")} <ins>${esc(val(a.nouvelle))}</ins></span>`;
 
+/** Première ligne d'un livrable rangé dans Livrables (même règle que la fonction agent, edition.ts). */
+const LIVRABLE = /^\s*(?:\*\*)?\s*([\p{L}][\p{L}\p{N} '’-]{1,50}?)\s+(?:rédigée?s?|préparée?s?|modifiée?s? par Jean-Baptiste)\s+le\s+\d{1,2}\/\d{2}/iu;
+
 function actionHTML(a) {
   let quoi;
   if (a.genre === "modifier") {
@@ -229,8 +233,13 @@ function actionHTML(a) {
     quoi = `Mise en lien : ${esc(a.nouvelle?.recommandeurNom || "un contact")} a recommandé ${lien(a)}${et(e.recommande, a.nouvelle?.recommandeNom || a.cible_nom || "Recommandé")}${et(e.recommandeur, a.nouvelle?.recommandeurNom || "Recommandeur")}`;
   }
   else quoi = `Proposé : <b>${esc(a.propriete)}</b> de ${lien(a)}${diff(a)}`;
+  // Éditeur (30/11/2026) : un livrable écrit dans « Livrables » (compte rendu, note…) se modifie depuis sa carte.
+  const n0 = a.nouvelle || {};
+  const livrable = a.genre === "corps" && a.statut === "faite" && n0.op === "ajouter" && /livrables/i.test(a.propriete || "") && Array.isArray(n0.blocs) && n0.blocs.length
+    && LIVRABLE.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, "")) && !/^\s*mail\b/i.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, ""));
+  const modif = livrable ? `<button class="btn sm ghost" data-livrable-modifier="${esc(n0.page || a.cible_id)}" data-blocs="${esc(n0.blocs.join(","))}">${ic("pen", "ic-sm")}Modifier</button>` : "";
   const btn = a.statut === "faite" && ["modifier", "creer_tache", "creer_contact", "relier", "corps"].includes(a.genre)
-    ? `<button class="btn sm" data-ag-annuler="${a.id}" data-genre="${a.genre}">${ic("reset", "ic-sm")}Annuler</button>`
+    ? `${modif}<button class="btn sm" data-ag-annuler="${a.id}" data-genre="${a.genre}">${ic("reset", "ic-sm")}Annuler</button>`
     : a.statut === "proposee" ? `<button class="btn sm pri" data-ag-appliquer="${a.id}">${ic("check", "ic-sm")}Appliquer</button>`
     : a.statut === "annulee" ? `<span class="chip">Annulée</span>` : a.statut === "appliquee" ? `<span class="chip c-good">Appliquée</span>`
     : a.statut === "refusee" ? `<span class="chip c-crit">Refusée</span>` : "";
@@ -280,7 +289,9 @@ function messageHTML(e, s) {
   if (e.auteur === "jb") {
     return `<div class="ag-m me"><span class="it">${esc(TYPES[e.type_message]?.l ?? "")}${e.ecran ? ` · ${esc(e.ecran)}` : ""}</span><span class="ag-txt">${esc(e.texte)}</span>${e.type_message === "livrable" && e.statut === "lot4" ? `<span class="ag-lot4">${ic("book", "ic-sm")}Enregistrée avant les livrables à la demande</span>` : ""}<span class="ag-when">${esc(heure(e.cree_le))}</span></div>`;
   }
-  if (e.auteur === "note") return `<p class="ag-note ${e.statut ? "n-" + esc(e.statut) : ""}">${esc(e.texte)}${e.statut === "refus_plafond" ? ` <a class="lnk" href="#/reglages" data-ag-reglages>Ouvrir Réglages</a>` : ""}</p>`;
+  // Éditeur (30/11/2026) : la note « Mail modifié par toi » porte la carte de la nouvelle version.
+  const cartesNote = e.auteur === "note" ? (e.actions || []).filter((a) => a.genre === "mail" && a.statut !== "refusee").map(mailHTML).join("") : "";
+  if (e.auteur === "note") return `<p class="ag-note ${e.statut ? "n-" + esc(e.statut) : ""}">${esc(e.texte)}${e.statut === "refus_plafond" ? ` <a class="lnk" href="#/reglages" data-ag-reglages>Ouvrir Réglages</a>` : ""}</p>${cartesNote ? `<div class="ag-m bot">${cartesNote}</div>` : ""}`;
   const autres = (e.actions || []).filter((a) => !(a.genre === "mail" && a.statut !== "refusee"));
   const cartes = (e.actions || []).filter((a) => a.genre === "mail" && a.statut !== "refusee").map(mailHTML).join("");
   const liste = autres.length ? `<ul class="ag-acts">${autres.map(actionHTML).join("")}</ul>` : "";
@@ -303,7 +314,7 @@ function mailHTML(a) {
   // Boîte P&C (28/11/2026) : la carte dit d'où part le mail quand c'est l'alias P&C, ou quand le mail est mixte.
   const estPC = (x) => /[@.]passerellesetcompetences\.org$/i.test(String(x || "").trim());
   const depuis = !pc && n.de && (n.boite === "pc" || estPC(n.de) || n.mixte || [...(n.to || []), ...(n.cc || [])].some(estPC)) ? n.de : null;
-  if (a.statut === "remplace") return `<p class="ag-mail-old small muted">${ic("mail", "ic-sm")}Version ${esc(n.version || 1)} de « ${esc(n.objet || "")} », remplacée par la suivante (même brouillon).</p>`;
+  if (a.statut === "remplace") return `<p class="ag-mail-old small muted">${ic("mail", "ic-sm")}Version ${esc(n.version || 1)}${n.modifie_par === "jb" ? ", modifiée par toi," : ""} de « ${esc(n.objet || "")} », remplacée par la suivante (même brouillon).</p>`;
   const tete = a.statut === "envoye" ? `Envoyé à ${esc(hm(n.envoi?.le || a.appliquee_le || a.cree_le))}`
     : pc ? "Texte à copier, boîte Passerelles et Compétences" : a.statut === "envoi_programme" ? "Envoi programmé" : a.statut === "envoi_en_cours" ? "Envoi en cours" : "Brouillon Gmail";
   const lienG = a.statut === "envoye" ? n.envoi?.lien : n.brouillon?.lien;
@@ -316,11 +327,11 @@ function mailHTML(a) {
     : a.statut === "envoye" ? `<span class="chip c-good">${ic("check", "ic-sm")}Envoyé</span>${ouvrir}` : "";
   const dest = (l) => (l || []).map(esc).join(", ");
   return `<div class="ag-mail s-${esc(a.statut)}" data-mail="${a.id}">
-    <div class="ag-mail-h">${ic("mail", "ic-sm")}<b>${tete}</b>${n.version > 1 ? `<span class="chip">version ${esc(n.version)}</span>` : ""}${a.cible_id && !memeFiche(a.cible_id) ? `<span class="small muted">· ${lien(a)}</span>` : ""}</div>
+    <div class="ag-mail-h">${ic("mail", "ic-sm")}<b>${tete}</b>${n.version > 1 || n.modifie_par === "jb" ? `<span class="chip${n.modifie_par === "jb" ? " ag-mail-jb" : ""}">version ${esc(n.version || 1)}${n.modifie_par === "jb" ? ", modifiée par toi" : ""}</span>` : ""}${a.cible_id && !memeFiche(a.cible_id) ? `<span class="small muted">· ${lien(a)}</span>` : ""}</div>
     ${depuis ? `<p class="small ag-mail-de" data-mail-de="${esc(depuis)}">Depuis <b>${esc(depuis)}</b></p>` : ""}
     <dl class="ag-mail-m"><dt>À</dt><dd>${dest(n.to)}</dd>${(n.cc || []).length ? `<dt>Cc</dt><dd>${dest(n.cc)}</dd>` : ""}<dt>Objet</dt><dd>${esc(n.objet || "")}</dd></dl>
     <div class="ag-mail-t" tabindex="0">${esc(n.corps || "")}</div>
-    ${a.statut === "brouillon" && n.brouillon?.signature ? `<p class="small muted">La signature est ajoutée dans Gmail. Si tu corriges le brouillon dans Gmail, Envoyer part de ta version.</p>` : ""}
+    ${a.statut === "brouillon" && n.brouillon?.signature ? `<p class="small muted">La signature est ajoutée dans Gmail. Modifier ouvre l'éditeur sur la version de Gmail, Envoyer part de cette version.</p>` : ""}
     ${pc ? `<p class="small muted">Pas de brouillon Gmail : l'alias jbaubourg@passerellesetcompetences.org n'est pas vérifié dans Gmail (Envoyer en tant que). Copie le texte dans ta boîte passerellesetcompetences.org.</p>` : ""}
     ${n.motif && a.statut !== "envoye" ? `<p class="small ag-mail-motif">${ic("info", "ic-sm")}Pas d'envoi direct : ${esc(n.motif)}.</p>` : ""}
     ${a.erreur ? `<p class="small ag-mail-err">${ic("alert", "ic-sm")}${esc(a.erreur)}</p>` : ""}
@@ -685,6 +696,15 @@ async function annulerGroupe(gid) {
 // ---------------------------------------------------------------------------------------------
 // Panneau : ouvrir, fermer, changer de mode, déplacer, redimensionner, fermer d'un geste sur téléphone.
 
+/** Message préparé dans le fil de la fiche ouverte (éditeur, « Diffuser par mail ») : rien n'est envoyé. */
+export function preparerMessage(type, texte) {
+  const s = st(cible().key);
+  s.type = TYPES[type] ? type : "remarque"; s.draft = texte;
+  paint();
+  allerAuFil();
+  setTimeout(() => { const ta = document.querySelector("#dr-side #ag-in, #agp #ag-in"); if (ta && !ta.disabled) { ta.focus({ preventScroll: false }); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 60);
+}
+
 export function basculerAgent(force) {
   const c = cible();
   // Ordinateur, fiche ouverte : afficher ou masquer l'agent de la fiche, choix gardé (27/11/2026).
@@ -852,11 +872,16 @@ function bindFil(root) {
     const mm = e.target.closest("[data-mail-modifier]");
     if (mm) {
       const a = trouverMail(s, Number(mm.dataset.mailModifier));
+      // Éditeur (30/11/2026) : un brouillon Gmail s'ouvre dans l'éditeur ; le texte à copier (P&C sans alias) reste
+      // retouché par l'agent.
+      if (a?.statut === "brouillon") { ouvrirMail({ action: a.id }); return; }
       s.type = "remarque"; s.draft = `Retouche du mail « ${a?.nouvelle?.objet ?? ""} » : `;
       paint(true);
       const ta = $("#ag-in"); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
       return;
     }
+    const lm = e.target.closest("[data-livrable-modifier]");
+    if (lm) { ouvrirLivrable({ tache: lm.dataset.livrableModifier, blocs: lm.dataset.blocs.split(",") }); return; }
     const mc = e.target.closest("[data-mail-copier]");
     if (mc) {
       const a = trouverMail(s, Number(mc.dataset.mailCopier));
@@ -944,6 +969,29 @@ window.addEventListener("resize", () => {
   zoneVisible();
   if (l !== large) { large = l; geomFaite = false; if (l) { $("#drawer").classList.remove("side-on"); document.body.classList.remove("ag-typing"); } paint(); }
   else if (!$("#agp").hidden && $("#agp").classList.contains("flottant")) placer();
+});
+// Éditeur des mails (30/11/2026) : la carte passe à la version enregistrée ; « Enregistrer et envoyer » programme le
+// départ, demandé ici au terme des 10 secondes même si le fil n'est pas affiché.
+window.addEventListener("cockpit:mail-modifie", (e) => {
+  const { fiche, fil, info, action, annule } = e.detail || {};
+  if (!fiche?.id) return;
+  const key = String(fiche.id).replace(/-/g, "").toLowerCase();
+  const s = st(key);
+  if (Array.isArray(fil)) { s.fil = fil; if (info?.cumul) s.info = { ...(s.info || {}), ...info, fil: undefined }; }
+  if (annule) { clearTimeout(DEPARTS.get(annule)); DEPARTS.delete(annule); }
+  if (action?.statut === "envoi_programme" && !DEPARTS.has(action.id)) {
+    const c = { key, type: fiche.type || "tache", id: fiche.id };
+    DEPARTS.set(action.id, setTimeout(() => partirMail(c, action.id), Math.max(0, Date.parse(action.envoi_le) - Date.now()) + 150));
+    if (!TIC) TIC = setInterval(tic, 500);
+  }
+  paint();
+});
+// Reformuler dans l'éditeur : le bandeau « Ce mois … » des fils suit la dépense.
+window.addEventListener("cockpit:agent-cumul", (e) => {
+  const { cumul, plafondUsd } = e.detail || {};
+  if (!cumul) return;
+  for (const s of F.values()) if (s.info) s.info = { ...s.info, cumul, plafondUsd: plafondUsd ?? s.info.plafondUsd };
+  paint();
 });
 // L'écran a été redessiné (shell) : le bouton Agent de l'en-tête reprend son état.
 window.addEventListener("cockpit:vue", () => { zoneVisible(); paint(); });

@@ -7,6 +7,8 @@ import { ppOpts, ppSel, ppDate, ppTxt, ppLink, ppBtn, ppBand, saFold, DUR_OPT, f
 import { jetonsHTML } from "./jetons.js";
 import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
 import { croixAnnuler } from "./annuler.js";
+import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
+import { preparerMessage } from "./agent.js";
 import { $, esc, ic, nrm, fd, due, chip, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, etatLabel, isDone, ficheTop, renderSide, sideHTML, ficheTabs, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML } from "./ui.js";
 
 const PROSPECTION_PROJECT = "3e6a08ac559780ccb74ce21b2d7e2bbb"; // projet « Prospection » (filtre du POC)
@@ -302,7 +304,34 @@ function detailSec(o) {
   if (o.detail === undefined || o.detailVieux) setTimeout(() => { if (S.open === o && (o.detail === undefined || o.detailVieux)) loadDetail(o, false, !!o.detail); }, 0);
   const url = t?.url || `https://www.notion.so/${nid(o.id)}`;
   return `<p class="small muted dtl-h">Corps de la page Notion de la tâche, en lecture seule. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-tdetail="frais">${ic("refresh", "ic-sm")}Relire</button></p>
-    ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette tâche.", src: "todo" })}`;
+    ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette tâche.", src: "todo", apres: boutonsLivrables(o) })}`;
+}
+
+// Éditeur (30/11/2026) : un bouton Modifier sous la première ligne de chaque livrable de la section Livrables
+// (« Compte rendu rédigé le … »), « Modifier le mail » pour le mail encore au brouillon, « Diffuser par mail » pour un
+// compte rendu (l'agent part de la version de Notion, donc de la version modifiée).
+const LIVRABLE = /^\s*(?:\*\*)?\s*([\p{L}][\p{L}\p{N} '’-]{1,50}?)\s+(?:rédigée?s?|préparée?s?|modifiée?s? par Jean-Baptiste)\s+le\s+\d{1,2}\/\d{2}/iu;
+const texteSegs = (r) => (r || []).map((x) => x.x).join("");
+function boutonsLivrables(o) {
+  const blocs = o.detail?.blocs;
+  if (!Array.isArray(blocs)) return null;
+  const out = {};
+  let dans = false;
+  const t = o.task || {};
+  for (const b of blocs) {
+    if (b.t === "titre") { dans = /^livrables$/i.test(texteSegs(b.r).trim()); continue; }
+    if (!dans || b.t !== "paragraph" || !b.id) continue;
+    const m = texteSegs(b.r).match(LIVRABLE);
+    if (!m) continue;
+    const mail = /^mail\b/i.test(m[1]);
+    if (mail) {
+      if (t.brouillon && !isDone(t)) out[b.id] = `<p class="dtl-liv"><button class="btn sm" type="button" data-tmail="1">${ic("pen", "ic-sm")}Modifier le mail</button></p>`;
+      continue;
+    }
+    const cr = /^compte[- ]rendu/i.test(m[1]);
+    out[b.id] = `<p class="dtl-liv"><button class="btn sm" type="button" data-tlivrable="${esc(b.id)}" data-ttitre="${esc(texteSegs(b.r).trim().split("\n")[0])}">${ic("pen", "ic-sm")}Modifier</button>${cr ? `<button class="btn sm ghost" type="button" data-tdiffuser="${esc(texteSegs(b.r).trim().slice(0, 120))}">${ic("mail", "ic-sm")}Diffuser par mail</button>` : ""}</p>`;
+  }
+  return out;
 }
 
 // Estimation de la durée d'après le type d'action, tant que la durée n'est pas fixée (artefact, DUR_TA).
@@ -343,7 +372,7 @@ const etatCls = (e) => (etatChip(e, true).match(/class="chip ([^"]*)"/) || [])[1
 function synthese(o) {
   const t = o.task;
   return `<h3 class="sh">Récap</h3>${t.recap ? `<p class="rec">${esc(t.recap)}</p>` : t.partial ? `<p class="empty">Chargement…</p>` : `<p class="empty">Pas encore de récap. <button class="lnk" data-tsec="modifier">L'écrire</button></p>`}
-    ${t.brouillon || t.lienSource ? `<div class="dact" style="margin:12px 0">${t.brouillon ? `<a class="btn sm pri" href="${esc(t.brouillon)}" target="_blank" rel="noopener">${ic("mail", "ic-sm")}Brouillon Gmail</a>` : ""}${t.lienSource ? `<a class="btn sm" href="${esc(t.lienSource)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Source</a>` : ""}</div>` : ""}
+    ${t.brouillon || t.lienSource ? `<div class="dact" style="margin:12px 0">${t.brouillon && !isDone(t) ? `<button class="btn sm pri" type="button" data-tmail="1">${ic("pen", "ic-sm")}Modifier le mail</button>` : ""}${t.brouillon ? `<a class="btn sm${isDone(t) ? " pri" : ""}" href="${esc(t.brouillon)}" target="_blank" rel="noopener">${ic("mail", "ic-sm")}${isDone(t) ? "Mail dans Gmail" : "Brouillon Gmail"}</a>` : ""}${t.lienSource ? `<a class="btn sm" href="${esc(t.lienSource)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Source</a>` : ""}</div>` : ""}
     ${saFold(t.syntheseAgent)}
     ${t.modifie ? `<p class="small muted" style="margin-top:14px">Modifiée dans Notion le ${esc(new Date(t.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}. Le récap se modifie dans l'onglet Modifier, Mes notes dans le panneau de droite.</p>` : ""}`;
 }
@@ -587,6 +616,11 @@ export function bindTodoDrawerEvents(root) {
     const sec = e.target.closest("[data-tsec]");
     if (sec) { S.open.sec = sec.dataset.tsec; renderDrawer(); root.scrollTop = 0; return; }
     if (e.target.closest("[data-tdetail]")) { loadDetail(S.open, true); return; }
+    if (e.target.closest("[data-tmail]")) { ouvrirMail({ tache: S.open.id }); return; }
+    const lv = e.target.closest("[data-tlivrable]");
+    if (lv) { ouvrirLivrable({ tache: S.open.id, bloc: lv.dataset.tlivrable, titre: lv.dataset.ttitre }); return; }
+    const df = e.target.closest("[data-tdiffuser]");
+    if (df) { preparerMessage("livrable", `Rédige le mail de diffusion du compte rendu « ${df.dataset.tdiffuser} » à partir de sa version actuelle dans Livrables. `); return; }
     const st = e.target.closest("[data-tstate]");
     if (st) { const s = st.dataset.tstate; saving("État", () => update(S.open.id, { "État": s }, `État : ${etatLabel(s)}.`)); return; }
   });

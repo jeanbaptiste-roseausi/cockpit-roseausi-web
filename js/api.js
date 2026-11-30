@@ -161,6 +161,15 @@ export const agentApi = {
   arreter: (type, id) => call("agent", `/${type}/${id}/arreter`, { method: "POST", body: {} }),
   // Livrables à la demande (27/11/2026) : mail rédigé, geste « envoyer », « annuler-envoi » ou « partir ».
   mail: (n, geste) => call("agent", `/mail/${n}/${geste}`, { method: "POST", body: {} }),
+  // Éditeur des mails et livrables (30/11/2026).
+  edition: {
+    mail: (q) => call("agent", `/edition/mail?${new URLSearchParams(q)}`),
+    enregistrerMail: (body) => call("agent", "/edition/mail", { method: "POST", body }),
+    livrables: (tache) => call("agent", `/edition/livrables/${tache}`),
+    enregistrerLivrable: (tache, bloc, body) => call("agent", `/edition/livrable/${tache}/${bloc}`, { method: "POST", body }),
+    annulerLivrable: (tache, body) => call("agent", `/edition/livrable/${tache}/annuler`, { method: "POST", body }),
+    reformuler: (body) => call("agent", "/edition/reformuler", { method: "POST", body }),
+  },
 };
 
 // Miroir de Notion (lot M) : relecture des pages modifiées dans Notion, à la demande (Actualiser).

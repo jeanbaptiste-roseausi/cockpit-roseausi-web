@@ -70,6 +70,11 @@ function enfantsDiffere(b, ctx) {
 const suite = (ctx) => `<p class="small muted">La suite est trop longue pour le cockpit, <a href="${esc(ctx.url)}" target="_blank" rel="noopener">à lire dans Notion</a>.</p>`;
 
 function bloc(b, ctx) {
+  // Éditeur (30/11/2026) : boutons posés après un bloc précis (livrables de la fiche tâche).
+  const plus = b.id && ctx.apres?.[b.id] ? ctx.apres[b.id] : "";
+  return blocSeul(b, ctx) + plus;
+}
+function blocSeul(b, ctx) {
   const kids = b.enfants?.length ? blocsHTML(b.enfants, ctx) : "";
   switch (b.t) {
     case "paragraph": { const h = rt(b.r, ctx.fiches); return h || kids ? `<p>${h}</p>${kids}` : ""; }
@@ -119,7 +124,7 @@ export function contenuHTML(c, o) {
   if (o.erreur) return `<div class="pgbody"><p class="empty">${esc(o.erreur)}</p></div>`;
   if (!c) return `<div class="pgbody"><p class="empty">Chargement depuis Notion…</p></div>`;
   if (c.vide) return `<div class="pgbody"><p class="empty">${esc(o.vide || "Pas de compte rendu dans Notion.")}</p></div>`;
-  const ctx = { entree: o.entree, url: o.url, fiches: c.fiches || {} };
+  const ctx = { entree: o.entree, url: o.url, fiches: c.fiches || {}, apres: o.apres || null };
   return `<div class="pgbody" data-pgentree="${esc(o.entree)}" data-pgsrc="${esc(o.src || "journal")}">${blocsHTML(c.blocs, ctx)}${c.tronque ? suite(ctx) : ""}</div>`;
 }
 
