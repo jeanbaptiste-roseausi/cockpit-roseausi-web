@@ -8,6 +8,7 @@
 import { journeeApi, todoApi, googleApi, projetsIndex } from "./api.js";
 import { segsHTML } from "./contenu.js";
 import { croixAnnuler } from "./annuler.js";
+import { chargerSante, ligneSanteJournee, suivreSante } from "./sante.js";
 import { gread, gstate, gsrc, rdvRow, filRow, jourLabel } from "./google.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip } from "./ui.js";
 
@@ -31,10 +32,11 @@ export const journeeView = {
   label: "Ma journée",
   short: "Journée",
   icon: "home",
-  async mount(container) { jHost = container; renderJ(); await Promise.all([loadJ(!!J.data), loadB(!!J.b)]); },
+  // Santé des automates (01/12/2026) : lue à part, une ligne en tête seulement si un automate est à vérifier.
+  async mount(container) { jHost = container; renderJ(); chargerSante(); await Promise.all([loadJ(!!J.data), loadB(!!J.b)]); },
   open() {},
   close() {},
-  reload: () => { loadJ(true); loadB(true, true); gread("agenda", googleApi.agenda, renderJ, { frais: true }); gread("a-traiter", googleApi.aTraiter, renderJ, { frais: true }); },
+  reload: () => { loadJ(true); loadB(true, true); chargerSante(true); gread("agenda", googleApi.agenda, renderJ, { frais: true }); gread("a-traiter", googleApi.aTraiter, renderJ, { frais: true }); },
 };
 
 async function loadJ(silent = false) {
@@ -183,9 +185,9 @@ function renderJ() {
   if (!jHost) return;
   const now = new Date();
   const head = `<section class="hello"><h1>Bonjour Jean-Baptiste</h1><p class="small muted">${JOURS[now.getDay()]} ${now.getDate()} ${MOIS[now.getMonth()]}</p>`;
-  if (J.error) { jHost.innerHTML = head + `</section><div class="banner">${ic("alert", "ic-sm")}<span>${esc(J.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`; return; }
+  if (J.error) { jHost.innerHTML = head + `</section>${ligneSanteJournee()}<div class="banner">${ic("alert", "ic-sm")}<span>${esc(J.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`; return; }
   const d = J.data;
-  if (!d) { jHost.innerHTML = head + `<p>Chargement de ta journée depuis le miroir de Notion…</p></section>`; return; }
+  if (!d) { jHost.innerHTML = head + `<p>Chargement de ta journée depuis le miroir de Notion…</p></section>${ligneSanteJournee()}`; return; }
   const sy = syncOf(d);
   // Brief du matin : bâti sur le brief quand il y en a un aujourd'hui (ou quand un brief plus ancien est choisi).
   const bb = J.b && J.b.brief && J.b.couloirs ? J.b : null;
@@ -235,7 +237,7 @@ function renderJ() {
       <section class="card daycard"><div class="card-h"><h2>Prêtes à relire</h2><span class="count">${d.relire.length}</span></div>
         <div class="list">${d.relire.map((t) => miniTask(d, t)).join("") || `<p class="empty">Rien à relire.</p>`}</div></section>`;
   jHost.innerHTML = head + `<p>${briefLine} · ${syncSpan(sy)}${J.loading || J.bLoading ? ", mise à jour…" : ""}</p></section>
-  ${staleBanner(sy)}${bandeau}
+  ${ligneSanteJournee()}${staleBanner(sy)}${bandeau}
   <section class="voyants" aria-label="Voyants">${d.voyants.map(voyant).join("")}</section>
   ${opened ? `<section class="card vy-list"><div class="card-h"><h2>${esc(opened.titre)}</h2><span class="count">${opened.n}</span><button class="lnk" data-jvy="${opened.id}">Fermer</button></div>
     <p class="small muted" style="margin-bottom:6px">${esc(opened.regle)}</p>
@@ -248,6 +250,8 @@ function renderJ() {
     <div class="dayside">${parts ? parts.side : todoSide}${googleSide}</div>
   </div>`;
 }
+
+suivreSante(() => { if (jHost?.isConnected) renderJ(); });
 
 // Croix « Annuler la tâche » (30/11/2026) : la journée et le brief sont relus, la ligne passe en « Annulée » ou sort.
 window.addEventListener("cockpit:tache-etat", () => {

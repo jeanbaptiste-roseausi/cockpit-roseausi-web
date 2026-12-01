@@ -7,6 +7,7 @@ import { esc, ic, fd, toast } from "./ui.js";
 import { monterCarteAppli } from "./appli.js";
 import { monterCartePlafond } from "./plafond.js";
 import { monterCarteMenu } from "./menu.js";
+import { monterCarteAutomates } from "./sante.js";
 
 // ---------------- Petit magasin des lectures Google (une entrée par bloc) ----------------
 
@@ -113,8 +114,8 @@ export function lireIssueGoogle() {
 export const reglagesView = {
   id: "reglages", label: "Réglages", short: "Réglages", icon: "gear",
   // Cartes sous la liaison Google : « Menu du téléphone » (28/11/2026), « Agents » (plafond mensuel, 30/11/2026),
-  // puis « Appli » (Installer, encart iPhone).
-  async mount(c) { c.innerHTML = `<div></div><div></div><div></div><div></div>`; rHost = c.children[0]; monterCarteMenu(c.children[1]); monterCartePlafond(c.children[2]); monterCarteAppli(c.children[3]); renderR(); await loadR(); },
+  // « Automates » (santé des tâches programmées, 01/12/2026), puis « Appli » (Installer, encart iPhone).
+  async mount(c) { c.innerHTML = `<div></div><div></div><div></div><div></div><div></div>`; rHost = c.children[0]; monterCarteMenu(c.children[1]); monterCartePlafond(c.children[2]); monterCarteAutomates(c.children[3]); monterCarteAppli(c.children[4]); renderR(); await loadR(); },
   open() {}, close() {},
   reload: () => loadR(),
 };

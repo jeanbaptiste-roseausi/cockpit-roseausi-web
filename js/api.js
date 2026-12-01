@@ -194,6 +194,8 @@ export const journeeApi = {
   cocher: (brief, ligne, coche) => call("journee", `/brief/${brief}/lignes/${ligne}`, { method: "POST", body: { coche } }),
   tacheLigne: (brief, ligne, values) => call("journee", `/brief/${brief}/lignes/${ligne}/tache`, { method: "POST", body: { values } }),
   commenterLigne: (brief, ligne, texte) => call("journee", `/brief/${brief}/lignes/${ligne}/commentaire`, { method: "POST", body: { texte } }),
+  // Santé des automates (01/12/2026) : état de chaque tâche programmée, lu dans le miroir (lecture seule).
+  sante: () => call("journee", "/sante"),
 };
 
 export const journalApi = {

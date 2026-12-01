@@ -1284,3 +1284,13 @@ body.ed-on #agp { visibility: hidden; }
   .ed.liv .ed-corps.ap-on .ed-ap { display: block; }
   .ed-h .iconbtn { width: 44px; height: 44px; }
 }
+
+/* Santé des automates (01/12/2026) : rubrique « Automates » des Réglages, ligne d'alerte de Ma journée. */
+.au-liste { list-style: none; margin: 0; padding: 0; }
+.au-l { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.au-l:first-child { border-top: 0; }
+.au-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.au-t b { flex: 1 1 auto; min-width: 0; }
+.au-l[data-etat="a_verifier"] .au-r { color: var(--alert-strong); }
+.sante-alerte { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 10px; font-size: 13px; color: var(--alert-strong); overflow-wrap: anywhere; }
+.sante-alerte .ic { color: var(--alert); margin-top: 2px; flex: none; }
