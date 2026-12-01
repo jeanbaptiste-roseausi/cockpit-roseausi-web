@@ -1031,6 +1031,18 @@ a.chip.pp:hover, button.chip.pp:hover { border-color: var(--teal); }
 .pkpis.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @container drawer (max-width: 900px) { .pkpis.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .chip.pp { padding: 5px 11px; } .props { gap: 6px 5px; } }
+/* Puce de fraîcheur de la page Contexte (lot C du contexte, 01/12/2026) : la puce, puis le détail sur sa propre ligne. */
+.frwrap { display: contents; }
+.chip.frp { max-width: 100%; min-width: 0; }
+.chip.frp .frp-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chip.frp-new { background: var(--alert-50); border-color: var(--alert-50); color: var(--alert-strong); font-weight: 600; }
+.chips .chip.frp { font-size: 13px; }
+.frd { flex: 1 0 100%; max-width: 100%; box-sizing: border-box; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 8px 12px; font-size: 13px; line-height: 1.45; display: flex; flex-direction: column; gap: 4px; margin: 2px 0 4px; }
+.frd ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.frd li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.frd-ty { font-size: 11.5px; font-weight: 600; color: var(--ink-subtle); text-transform: uppercase; letter-spacing: .03em; }
+.frd-ti { overflow-wrap: anywhere; min-width: 0; }
+.frd-da { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
 /* ---------------- Fil Agent comme un chat, agent masquable, onglet Notes (27/11/2026, artefact design) ----------------
    Envoi : le message s'affiche tout de suite, suivi des étapes de l'agent en direct (flux de la fonction agent),

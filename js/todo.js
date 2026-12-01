@@ -9,6 +9,7 @@ import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
 import { croixAnnuler } from "./annuler.js";
 import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
 import { preparerMessage } from "./agent.js";
+import { puceFraicheur } from "./fraicheur.js";
 import { $, esc, ic, nrm, fd, due, chip, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, etatLabel, isDone, ficheTop, renderSide, sideHTML, ficheTabs, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML } from "./ui.js";
 
 const PROSPECTION_PROJECT = "3e6a08ac559780ccb74ce21b2d7e2bbb"; // projet « Prospection » (filtre du POC)
@@ -354,6 +355,8 @@ function band(o, nameOfProj) {
     can("Échéance") ? ppDate(`data-tprop="Échéance"`, o.values["Échéance"], t.echeance ? `${late ? ic("alert", "ic-sm") : ""}${now ? "Aujourd'hui" : esc(fd(t.echeance))}` : "+ Échéance", "Échéance", late ? "c-crit" : now ? "today" : t.echeance ? "" : "pp-add dash", o.saving.has("Échéance"))
       : t.echeance ? ppTxt(esc(fd(t.echeance)), late ? "c-crit" : "") : "",
     ...t.projets.map((p) => ppLink(`#/projets/${p}`, `${ic("folder", "ic-sm")}${esc(nameOfProj(p))}`, "pj", "Ouvrir le projet")),
+    // Fraîcheur de la page Contexte du premier projet lié (lot C du contexte, 01/12/2026).
+    t.projets.length && t.id && !String(t.id).startsWith("new") ? puceFraicheur("tache", t.id) : "",
     ini && ready ? ppSel(`data-tini="1"`, ini, iniNom ? `${ic("layers", "ic-sm")}${esc(iniNom)}` : "+ Initiative", "Initiative, choisir une initiative rattache aussi la tâche à son projet", iniNom ? "" : "pp-add dash", o.saving.has(THEME_REL))
       : (t.themes || []).map(iniChip).join("").replaceAll('class="chip', 'class="chip pp'),
     ...(t.pistesListe || []).map((p) => ppLink(`#/pistes/${p.id}`, `${ic("target", "ic-sm")}${esc(p.nom)}`, "pi", "Ouvrir la piste")),

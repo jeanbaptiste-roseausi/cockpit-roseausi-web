@@ -148,6 +148,7 @@ export const reseauApi = {
 // Lot 3 : fil Agent des fiches Contact et Tâche (type : "contact" ou "tache").
 export const agentApi = {
   fil: (type, id) => call("agent", `/${type}/${id}`),
+  fraicheur: (type, id, force = false) => call("agent", `/fraicheur/${type}/${id}${force ? "?force=1" : ""}`),
   envoyer: (type, id, typeMessage, texte, onEtape) => callFlux("agent", `/${type}/${id}`, { type: typeMessage, texte }, onEtape),
   annuler: (n) => call("agent", `/action/${n}/annuler`, { method: "POST", body: {} }),
   appliquer: (n) => call("agent", `/action/${n}/appliquer`, { method: "POST", body: {} }),

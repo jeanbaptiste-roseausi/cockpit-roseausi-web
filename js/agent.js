@@ -226,7 +226,7 @@ function actionHTML(a) {
     if (n.op === "contexte") quoi = `${n.coche_apres && !n.coche_avant ? "Engagement tenu" : "Corrigé"} dans la <b>${esc(a.propriete || "page Contexte")}</b> de ${lien(a)} : <span class="ag-diff"><del>${esc(long(n.avant ?? a.ancienne))}</del> ${ic("arrow", "ic-sm")} <ins>${esc(long(n.apres ?? n.texte))}</ins></span>`;
     else quoi = `${n.op === "remplacer" ? "Réécrit" : "Ajouté"} dans <b>${esc(a.propriete || "le corps")}</b> de ${lien(a)} : <span class="ag-diff">${n.op === "remplacer" ? `<del>${esc(val(n.avant))}</del> ${ic("arrow", "ic-sm")} ` : ""}<ins>${esc(val(n.texte))}</ins></span>`;
   }
-  else if (a.genre === "ajouter_contexte") quoi = `Ajouté à la ${esc(a.propriete || "page Contexte")} de ${lien(a)} : <span class="ag-diff"><ins>${esc(val(a.nouvelle))}</ins></span>`;
+  else if (a.genre === "ajouter_contexte") quoi = `Ajouté à la ${esc(a.propriete || "page Contexte")} de ${lien(a)} : <span class="ag-diff"><ins>${esc(val(a.nouvelle && typeof a.nouvelle === "object" ? a.nouvelle.texte : a.nouvelle))}</ins></span>`;
   else if (a.genre === "relier") {
     const e = a.nouvelle?.etapes || {};
     const et = (x, nom) => x ? `<br><small>${esc(nom)}</small><span class="ag-diff"><del>${esc(val(x.avant))}</del> ${ic("arrow", "ic-sm")} <ins>${esc(val(x.apres))}</ins></span>` : "";
@@ -238,7 +238,7 @@ function actionHTML(a) {
   const livrable = a.genre === "corps" && a.statut === "faite" && n0.op === "ajouter" && /livrables/i.test(a.propriete || "") && Array.isArray(n0.blocs) && n0.blocs.length
     && LIVRABLE.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, "")) && !/^\s*mail\b/i.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, ""));
   const modif = livrable ? `<button class="btn sm ghost" data-livrable-modifier="${esc(n0.page || a.cible_id)}" data-blocs="${esc(n0.blocs.join(","))}">${ic("pen", "ic-sm")}Modifier</button>` : "";
-  const btn = a.statut === "faite" && ["modifier", "creer_tache", "creer_contact", "relier", "corps"].includes(a.genre)
+  const btn = a.statut === "faite" && (["modifier", "creer_tache", "creer_contact", "relier", "corps"].includes(a.genre) || (a.genre === "ajouter_contexte" && n0.op === "ajouter"))
     ? `${modif}<button class="btn sm" data-ag-annuler="${a.id}" data-genre="${a.genre}">${ic("reset", "ic-sm")}Annuler</button>`
     : a.statut === "proposee" ? `<button class="btn sm pri" data-ag-appliquer="${a.id}">${ic("check", "ic-sm")}Appliquer</button>`
     : a.statut === "annulee" ? `<span class="chip">Annulée</span>` : a.statut === "appliquee" ? `<span class="chip c-good">Appliquée</span>`
@@ -546,10 +546,10 @@ const ficheModifiee = () => window.dispatchEvent(new CustomEvent("cockpit:fiche-
 // ---------------------------------------------------------------------------------------------
 // Gestes
 
-async function envoyer() {
+async function envoyer(texte) {
   const c = cible();
   const s = st(c.key);
-  const t = ($("#ag-in")?.value ?? s.draft).trim();
+  const t = (typeof texte === "string" ? texte : $("#ag-in")?.value ?? s.draft).trim();
   if (!t || s.busy) return;
   // Comme un chat (27/11/2026) : la saisie se vide et le message s'affiche tout de suite, suivi des étapes de
   // l'agent au fur et à mesure. Si l'échange échoue, le texte revient dans la saisie.
@@ -703,6 +703,14 @@ export function preparerMessage(type, texte) {
   paint();
   allerAuFil();
   setTimeout(() => { const ta = document.querySelector("#dr-side #ag-in, #agp #ag-in"); if (ta && !ta.disabled) { ta.focus({ preventScroll: false }); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 60);
+}
+
+/** Message envoyé tout de suite dans le fil de la fiche ouverte (puce de fraîcheur du contexte, 01/12/2026). */
+export function lancerMessage(type, texte) {
+  const s = st(cible().key);
+  if (s.busy) throw new Error("échange en cours");
+  s.type = TYPES[type] ? type : "remarque";
+  envoyer(texte);
 }
 
 export function basculerAgent(force) {
