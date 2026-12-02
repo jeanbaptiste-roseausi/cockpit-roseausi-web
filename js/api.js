@@ -149,12 +149,12 @@ export const reseauApi = {
 export const agentApi = {
   fil: (type, id) => call("agent", `/${type}/${id}`),
   fraicheur: (type, id, force = false) => call("agent", `/fraicheur/${type}/${id}${force ? "?force=1" : ""}`),
-  envoyer: (type, id, typeMessage, texte, onEtape) => callFlux("agent", `/${type}/${id}`, { type: typeMessage, texte }, onEtape),
+  envoyer: (type, id, texte, onEtape) => callFlux("agent", `/${type}/${id}`, { texte }, onEtape),
   annuler: (n) => call("agent", `/action/${n}/annuler`, { method: "POST", body: {} }),
   appliquer: (n) => call("agent", `/action/${n}/appliquer`, { method: "POST", body: {} }),
   // Agent d'écran (lot 3 bis ; un fil par écran depuis le 26/11/2026, soir) et gestes groupés.
   filEcran: (vue) => call("agent", `/ecran/${vue}`),
-  envoyerEcran: (vue, typeMessage, texte, ecran, onEtape) => callFlux("agent", `/ecran/${vue}`, { type: typeMessage, texte, ecran }, onEtape),
+  envoyerEcran: (vue, texte, ecran, onEtape) => callFlux("agent", `/ecran/${vue}`, { texte, ecran }, onEtape),
   groupe: (n, geste, body = {}) => call("agent", `/groupe/${n}/${geste}`, { method: "POST", body }),
   // Mémoire dans la fiche (27/11/2026) : Clore et Agent neuf (fiche), Nouveau fil (écran), Arrêter (les deux).
   clore: (type, id, neuf = false, onEtape) => callFlux("agent", `/${type}/${id}/${neuf ? "neuf" : "clore"}`, {}, onEtape),

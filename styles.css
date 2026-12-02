@@ -290,10 +290,6 @@ body.dr-open .main-col { visibility: hidden; }
 .ag-diff { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 4px; }
 .ag-diff del { color: var(--ink-muted); }
 .ag-diff ins { text-decoration: none; font-weight: 700; color: var(--teal-strong); }
-.ag-int { display: flex; gap: 6px; flex-wrap: wrap; }
-.ag-int .chip { cursor: pointer; min-height: 34px; padding: 4px 12px; gap: 5px; }
-.ag-int .chip[aria-pressed="true"] { background: var(--teal-strong); border-color: var(--teal-strong); color: var(--on-teal); }
-.ag-int .chip[aria-pressed="true"] .ic { color: var(--on-teal); }
 .ag-form.on textarea { opacity: 1; resize: vertical; color: var(--ink); }
 .ag-form.on .ag-foot { align-items: center; gap: 8px; }
 .ag-kbd { margin-right: auto; }
@@ -963,8 +959,6 @@ body.agp-ancre .app { padding-right: calc(var(--agp-w) + 32px); }
   .agp.plein .ag-list { min-height: 0; }
   .ag-m { font-size: 15px; max-width: 94%; }
   .ag-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; }
-  .ag-form .ag-int { grid-column: 1 / -1; }
-  .ag-int .chip { min-height: 30px; padding: 3px 10px; font-size: 13px; }
   .ag-form textarea, .ag-form.on textarea { height: 46px; min-height: 46px; resize: none; padding: 10px 12px; overflow-y: hidden; }
   .ag-form .ag-foot { flex-wrap: nowrap; }
   .ag-form .ag-foot .btn { min-height: 46px; }

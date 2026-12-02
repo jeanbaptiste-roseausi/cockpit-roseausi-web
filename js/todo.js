@@ -623,7 +623,7 @@ export function bindTodoDrawerEvents(root) {
     const lv = e.target.closest("[data-tlivrable]");
     if (lv) { ouvrirLivrable({ tache: S.open.id, bloc: lv.dataset.tlivrable, titre: lv.dataset.ttitre }); return; }
     const df = e.target.closest("[data-tdiffuser]");
-    if (df) { preparerMessage("livrable", `Rédige le mail de diffusion du compte rendu « ${df.dataset.tdiffuser} » à partir de sa version actuelle dans Livrables. `); return; }
+    if (df) { preparerMessage(`Rédige le mail de diffusion du compte rendu « ${df.dataset.tdiffuser} » à partir de sa version actuelle dans Livrables. `); return; }
     const st = e.target.closest("[data-tstate]");
     if (st) { const s = st.dataset.tstate; saving("État", () => update(S.open.id, { "État": s }, `État : ${etatLabel(s)}.`)); return; }
   });

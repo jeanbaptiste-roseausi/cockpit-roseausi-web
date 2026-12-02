@@ -76,7 +76,7 @@ if (typeof document !== "undefined") {
     // Un clic lance la mise à jour par l'agent de la fiche, une fois par ouverture de la page.
     if (s.ouvert && s.d?.total > 0 && !s.d.tropLongue && !s.lance) {
       s.lance = true;
-      try { lancerMessage("remarque", MSG_MAJ); } catch { s.lance = false; }
+      try { lancerMessage(MSG_MAJ); } catch { s.lance = false; }
     }
     repeindre(k);
   });

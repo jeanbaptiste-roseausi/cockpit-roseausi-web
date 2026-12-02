@@ -27,11 +27,11 @@ import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast, setAgentHook } from "./ui.js";
 import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
 
-const TYPES = {
-  question: { l: "Question", ic: "info", ph: "Pose ta question. L'agent répond sans rien modifier." },
-  remarque: { l: "Remarque", ic: "note", ph: "Une précision ou un changement. L'agent le range et te montre ce qui a changé." },
-  livrable: { l: "Livrable", ic: "book", ph: "« Rédige le mail de… » : l'agent rédige tout de suite. « Prépare les éléments… » pour seulement les poser, « Rédige et envoie… » pour envoyer." },
-};
+// Agent sans puces de mode (02/12/2026) : un seul champ, l'agent déduit du message s'il répond, agit ou rédige.
+// Les anciens messages gardent l'étiquette de leur mode, pour rester lisibles.
+const ANCIENS = { question: "Question", remarque: "Remarque", livrable: "Livrable" };
+const PH = "Une question, une consigne ou une demande de mail. L'agent comprend seul ce qu'il doit faire.";
+const PH_TEL = "Message à l'agent";
 const SUGG = {
   tache: ["Où en est cette tâche ?", "Replanifie-la à vendredi", "Qu'est-ce qui bloque et que faut-il faire ensuite ?"],
   contact: ["Résume notre relation et ce qui est en cours", "Quelles sont mes prochaines actions avec ce contact ?", "Note une mise en lien"],
@@ -70,7 +70,7 @@ const ouvert = () => (tel() ? ouvertTel : !!PREF.ouvert);
 // ---------------------------------------------------------------------------------------------
 // État par fil : clé = identifiant de la fiche, ou « ecran:<vue> » pour le fil d'un écran.
 const F = new Map();
-const st = (k) => F.get(k) ?? F.set(k, { fil: null, info: null, busy: false, err: "", draft: "", type: "question", prog: "", attente: "", arret: false, enCours: null, etapes: [] }).get(k);
+const st = (k) => F.get(k) ?? F.set(k, { fil: null, info: null, busy: false, err: "", draft: "", prog: "", attente: "", arret: false, enCours: null, etapes: [] }).get(k);
 // Étapes en direct (27/11/2026) : gardées par réponse de l'agent, repliées sous « N étapes » (le temps de la session).
 const ETAPES = new Map();
 const DECOCHE = new Map(); // geste groupé → lignes décochées
@@ -287,7 +287,7 @@ function groupeHTML(g, s) {
 
 function messageHTML(e, s) {
   if (e.auteur === "jb") {
-    return `<div class="ag-m me"><span class="it">${esc(TYPES[e.type_message]?.l ?? "")}${e.ecran ? ` · ${esc(e.ecran)}` : ""}</span><span class="ag-txt">${esc(e.texte)}</span>${e.type_message === "livrable" && e.statut === "lot4" ? `<span class="ag-lot4">${ic("book", "ic-sm")}Enregistrée avant les livrables à la demande</span>` : ""}<span class="ag-when">${esc(heure(e.cree_le))}</span></div>`;
+    return `<div class="ag-m me">${ANCIENS[e.type_message] || e.ecran ? `<span class="it">${esc([ANCIENS[e.type_message], e.ecran].filter(Boolean).join(" · "))}</span>` : ""}<span class="ag-txt">${esc(e.texte)}</span>${e.type_message === "livrable" && e.statut === "lot4" ? `<span class="ag-lot4">${ic("book", "ic-sm")}Enregistrée avant les livrables à la demande</span>` : ""}<span class="ag-when">${esc(heure(e.cree_le))}</span></div>`;
   }
   // Éditeur (30/11/2026) : la note « Mail modifié par toi » porte la carte de la nouvelle version.
   const cartesNote = e.auteur === "note" ? (e.actions || []).filter((a) => a.genre === "mail" && a.statut !== "refusee").map(mailHTML).join("") : "";
@@ -391,11 +391,11 @@ const etapesRepliees = (l) => l?.length ? `<details class="ag-steps"><summary>${
 function liveHTML(s) {
   const l = s.etapes || [];
   const enCours = l.length && !l[l.length - 1].fin ? l.length - 1 : -1;
-  const msg = s.arret ? "Arrêt demandé, l'agent s'arrête au tour suivant…" : s.attente && s.attente !== "enreg" ? s.attente : s.type === "livrable" && s.attente === "enreg" ? "Enregistrement…" : "L'agent réfléchit…";
+  const msg = s.arret ? "Arrêt demandé, l'agent s'arrête au tour suivant…" : s.attente || "L'agent réfléchit…";
   return `${l.length ? `<ol class="ag-live-steps">${l.map((e, k) => etapeLi(e, k === enCours)).join("")}</ol>` : ""}<p class="ag-think"><span class="ag-dots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(msg)}</p>`;
 }
 /** Le message de Jean-Baptiste, affiché dès l'envoi, avant la réponse du serveur. */
-const enCoursHTML = (s) => s.enCours ? messageHTML({ auteur: "jb", type_message: s.enCours.type, texte: s.enCours.texte, ecran: s.enCours.ecran, cree_le: s.enCours.cree_le }, s) : "";
+const enCoursHTML = (s) => s.enCours ? messageHTML({ auteur: "jb", texte: s.enCours.texte, ecran: s.enCours.ecran, cree_le: s.enCours.cree_le }, s) : "";
 
 const suggestions = (c) => c.type !== "ecran" ? SUGG[c.type] || SUGG.autre : SUGG[c.view] || SUGG.autre;
 
@@ -409,7 +409,7 @@ function filHTML(c, s, ou) {
   // Plafond réglable dans Réglages (30/11/2026) : couleur d'alerte à 80 %, rouge au plafond.
   const niv = i ? niveauPlafond(i.cumul.cout_usd, i.plafondUsd) : "";
   const cumul = i ? `<span class="chip ag-cumul${niv === "crit" ? " c-crit" : niv === "warn" ? " st-attente" : ""}" data-ag-niveau="${niv}" title="Jetons et coût estimé ce mois, tous fils confondus. Plafond réglé dans Réglages.">Ce mois ${nb(i.cumul.jetons)} jetons · ${usd(i.cumul.cout_usd)} sur ${usd(i.plafondUsd)}</span>` : "";
-  const sansCle = i && !i.cle ? `<div class="banner info ag-cle">${ic("info", "ic-sm")}<span>L'agent attend sa clé API Anthropic. Tu peux déjà écrire : tes messages sont gardés et les demandes de livrable sont enregistrées.</span></div>` : "";
+  const sansCle = i && !i.cle ? `<div class="banner info ag-cle">${ic("info", "ic-sm")}<span>L'agent attend sa clé API Anthropic. Tu peux déjà écrire, tes messages sont gardés dans le fil.</span></div>` : "";
   const plafond = i && i.cle && i.cumul.cout_usd >= i.plafondUsd ? `<div class="banner ag-cle">${ic("alert", "ic-sm")}<span>Plafond mensuel des agents atteint (${usd(i.plafondUsd)}). Tu peux le relever dans <a class="lnk" href="#/reglages" data-ag-reglages>Réglages</a>.</span></div>` : "";
   const intro = c.type === "ecran"
     ? `<p class="ag-intro">L'agent de cet écran, avec son propre fil. Il voit ce que l'écran affiche, avec ses filtres, et répond aux questions qui traversent plusieurs fiches. Il écrit directement autant de fiches que ta demande en touche, statuts compris, avec une ligne et un bouton Annuler par fiche et par champ. Si tu veux voir la liste avant, demande-le, il te la montre et rien n'est écrit avant Appliquer. Il ne touche jamais à Mes notes et ne supprime rien.</p>`
@@ -418,8 +418,8 @@ function filHTML(c, s, ou) {
     : c.type === "echange"
     ? `<p class="ag-intro">L'agent de cet échange, avec son propre fil. Il lit l'échange et son compte rendu, ses contacts, sa piste et son projet. Il peut créer les actions qui en découlent (reliées à l'échange), rattacher l'échange à un projet, une piste ou un contact, et écrire ses champs. Chaque modification s'affiche avec un bouton Annuler. Il ne touche jamais à Mes notes et ne supprime rien.</p>`
     : c.type === "projet"
-    ? `<p class="ag-intro">L'agent du projet lit ses échanges du Journal de bord et sa page Contexte. Il écrit les champs du projet (état, prochain jalon et sa date, retards des tiers, synthèse). Il ajoute un point à la page Contexte ou y corrige un passage, par exemple un engagement de tiers tenu. En Question, il te propose la mise à jour ; réponds oui pour qu'il la fasse. Chaque modification s'affiche ici avec un bouton Annuler et est notée au Journal de l'agent du projet. Il n'écrit pas ailleurs dans le corps de la page, ni dans Mes notes.</p>`
-    : `<p class="ag-intro">Un seul interlocuteur pour cette fiche. Il répond à tes questions et range tes remarques (champs, statut, replanification, tâche, contact, mise en lien). Sa mémoire est la fiche Notion elle-même, ${c.type === "contact" ? "sections Relation, Liens, Engagements en cours, Fil des échanges" : "sections État actuel, Décisions, Livrables"} et Journal de l'agent. Chaque modification s'affiche ici avec un bouton Annuler. Clore met la fiche à jour, Agent neuf repart d'un fil vide. Il ne touche jamais à Mes notes et ne supprime rien.</p>`;
+    ? `<p class="ag-intro">L'agent du projet lit ses échanges du Journal de bord et sa page Contexte. Il écrit les champs du projet (état, prochain jalon et sa date, retards des tiers, synthèse). Il ajoute un point à la page Contexte ou y corrige un passage, par exemple un engagement de tiers tenu. Si tu poses seulement une question, il te propose la correction sans la faire. Réponds oui pour qu'il la fasse. Chaque modification s'affiche ici avec un bouton Annuler et est notée au Journal de l'agent du projet. Il n'écrit pas ailleurs dans le corps de la page, ni dans Mes notes.</p>`
+    : `<p class="ag-intro">Un seul interlocuteur pour cette fiche. Il répond à tes questions, range tes remarques (champs, statut, replanification, tâche, contact, mise en lien) et rédige tes mails et comptes rendus. Sa mémoire est la fiche Notion elle-même, ${c.type === "contact" ? "sections Relation, Liens, Engagements en cours, Fil des échanges" : "sections État actuel, Décisions, Livrables"} et Journal de l'agent. Chaque modification s'affiche ici avec un bouton Annuler. Clore met la fiche à jour, Agent neuf repart d'un fil vide. Il ne touche jamais à Mes notes et ne supprime rien.</p>`;
   const list = s.fil === null ? `<p class="small muted">Chargement du fil…</p>`
     : s.fil === "erreur" ? `<div class="banner">${ic("alert", "ic-sm")}<span>Fil indisponible pour l'instant. <button class="lnk" data-ag-relire="1">Réessayer</button></span></div>`
     : s.fil.length || s.enCours ? s.fil.map((e) => messageHTML(e, s)).join("")
@@ -437,10 +437,9 @@ function filHTML(c, s, ou) {
     <div class="ag-list" id="ag-list">${list}${live}${prog}</div>
     ${s.err ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(s.err)}</span></div>` : ""}
     <form class="ag-form on" data-ag-form="1">
-      <div class="ag-int" role="group" aria-label="Type de message">${Object.entries(TYPES).map(([k, x]) => `<button type="button" class="chip" data-ag-type="${k}" aria-pressed="${s.type === k}">${ic(x.ic, "ic-sm")}${x.l}</button>`).join("")}</div>
       <label class="sr" for="ag-in">Ton message à l'agent</label>
-      <textarea id="ag-in" rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(tel() ? `${TYPES[s.type].l} pour l'agent` : TYPES[s.type].ph)}" ${s.busy ? "disabled" : ""}>${esc(s.draft)}</textarea>
-      <div class="ag-foot">${tel() ? "" : `<span class="small muted ag-kbd">Entrée pour envoyer, Alt + Entrée pour aller à la ligne</span>`}${s.busy && s.attente !== "enreg" ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button>` : `<button class="btn sm pri" type="submit" ${s.busy ? "disabled" : ""}>Envoyer</button>`}</div>
+      <textarea id="ag-in" rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(tel() ? PH_TEL : PH)}" ${s.busy ? "disabled" : ""}>${esc(s.draft)}</textarea>
+      <div class="ag-foot">${tel() ? "" : `<span class="small muted ag-kbd">Entrée pour envoyer, Alt + Entrée pour aller à la ligne</span>`}${s.busy ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button>` : `<button class="btn sm pri" type="submit" ${s.busy ? "disabled" : ""}>Envoyer</button>`}</div>
     </form></div>`;
 }
 
@@ -553,9 +552,9 @@ async function envoyer(texte) {
   if (!t || s.busy) return;
   // Comme un chat (27/11/2026) : la saisie se vide et le message s'affiche tout de suite, suivi des étapes de
   // l'agent au fur et à mesure. Si l'échange échoue, le texte revient dans la saisie.
-  const type = s.type, ecran = c.type === "ecran" ? ecranCourant(c) : null;
-  s.busy = true; s.arret = false; s.attente = type === "livrable" ? "enreg" : ""; s.err = ""; s.draft = "";
-  s.enCours = { texte: t, type, ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
+  const ecran = c.type === "ecran" ? ecranCourant(c) : null;
+  s.busy = true; s.arret = false; s.attente = ""; s.err = ""; s.draft = "";
+  s.enCours = { texte: t, ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
   s.etapes = [];
   if (Array.isArray(s.fil) === false) s.fil = [];
   for (const ta of document.querySelectorAll("#ag-in")) ta.value = "";
@@ -563,14 +562,14 @@ async function envoyer(texte) {
   const onEtape = etapeRecue(c, s);
   let echec = false;
   try {
-    const r = c.type === "ecran" ? await agentApi.envoyerEcran(c.view, type, t, ecran, onEtape) : await agentApi.envoyer(c.type, c.id, type, t, onEtape);
+    const r = c.type === "ecran" ? await agentApi.envoyerEcran(c.view, t, ecran, onEtape) : await agentApi.envoyer(c.type, c.id, t, onEtape);
     s.fil = r.fil; s.info = r;
     if (r.reponse?.id && s.etapes.length) ETAPES.set(r.reponse.id, s.etapes.slice());
     if (r.reponse?.statut === "erreur") echec = true;
     if (r.ecrit) ficheModifiee();
   } catch (e) { s.err = e.message || "L'agent n'a pas pu répondre."; echec = true; }
-  // Échec : le texte revient dans la saisie (s'il n'a pas déjà été remplacé), avec son type.
-  if (echec && !s.draft) { s.draft = t; s.type = type; }
+  // Échec : le texte revient dans la saisie (s'il n'a pas déjà été remplacé).
+  if (echec && !s.draft) s.draft = t;
   s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = [];
   if (cible().key === c.key) paint(true);
   // Le serveur a pu garder la demande avant l'échec : le fil est relu pour l'afficher tel qu'il est.
@@ -697,19 +696,18 @@ async function annulerGroupe(gid) {
 // Panneau : ouvrir, fermer, changer de mode, déplacer, redimensionner, fermer d'un geste sur téléphone.
 
 /** Message préparé dans le fil de la fiche ouverte (éditeur, « Diffuser par mail ») : rien n'est envoyé. */
-export function preparerMessage(type, texte) {
+export function preparerMessage(texte) {
   const s = st(cible().key);
-  s.type = TYPES[type] ? type : "remarque"; s.draft = texte;
+  s.draft = texte;
   paint();
   allerAuFil();
   setTimeout(() => { const ta = document.querySelector("#dr-side #ag-in, #agp #ag-in"); if (ta && !ta.disabled) { ta.focus({ preventScroll: false }); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 60);
 }
 
 /** Message envoyé tout de suite dans le fil de la fiche ouverte (puce de fraîcheur du contexte, 01/12/2026). */
-export function lancerMessage(type, texte) {
+export function lancerMessage(texte) {
   const s = st(cible().key);
   if (s.busy) throw new Error("échange en cours");
-  s.type = TYPES[type] ? type : "remarque";
   envoyer(texte);
 }
 
@@ -865,10 +863,8 @@ function bindFil(root) {
     const md = e.target.closest("[data-ag-mode]");
     if (md) { changerMode(md.dataset.agMode); return; }
     if (e.target.closest("[data-ag-ouvrir]")) { basculerAgent(true); return; }
-    const ty = e.target.closest("[data-ag-type]");
-    if (ty) { s.draft = $("#ag-in")?.value ?? s.draft; s.type = ty.dataset.agType; paint(true); return; }
     const sg = e.target.closest("[data-ag-sugg]");
-    if (sg) { s.type = "question"; s.draft = suggestions(c)[Number(sg.dataset.agSugg)]; paint(true); return; }
+    if (sg) { s.draft = suggestions(c)[Number(sg.dataset.agSugg)]; paint(true); return; }
     const cl = e.target.closest("[data-ag-clore]");
     if (cl) { cloreFil(cl.dataset.agClore === "neuf"); return; }
     if (e.target.closest("[data-ag-nouveau]")) { nouveauFil(); return; }
@@ -883,7 +879,7 @@ function bindFil(root) {
       // Éditeur (30/11/2026) : un brouillon Gmail s'ouvre dans l'éditeur ; le texte à copier (P&C sans alias) reste
       // retouché par l'agent.
       if (a?.statut === "brouillon") { ouvrirMail({ action: a.id }); return; }
-      s.type = "remarque"; s.draft = `Retouche du mail « ${a?.nouvelle?.objet ?? ""} » : `;
+      s.draft = `Retouche du mail « ${a?.nouvelle?.objet ?? ""} » : `;
       paint(true);
       const ta = $("#ag-in"); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
       return;
