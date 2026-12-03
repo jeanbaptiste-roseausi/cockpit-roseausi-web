@@ -231,6 +231,30 @@ b.warn, .stats b.warn, .pk b.warn { color: var(--st-amber); }
 body.dr-open .main-col { visibility: hidden; }
 #drawer:focus { outline: none; }
 .dr-top { display: flex; align-items: center; gap: 6px; padding: max(8px, env(safe-area-inset-top)) 10px 8px; border-bottom: 1px solid var(--line); flex: none; }
+/* Fil d'Ariane des fiches (ariane.js, 03/12/2026) : une seule ligne, libellés tronqués, dernier élément non cliquable. */
+.dr-top .fil { flex: 1; min-width: 0; }
+.fil ol { list-style: none; margin: 0; padding: 0 0 0 2px; display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
+.fil li { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+.fil li + li::before { content: "›"; flex: none; padding: 0 3px; color: var(--ink-subtle); font-size: 15px; }
+.fil button, .fil span { display: block; min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/32px var(--font-body); min-height: 32px; padding: 0 6px; border-radius: 6px; }
+.fil button { appearance: none; border: 0; background: transparent; color: var(--teal-strong); cursor: pointer; }
+.fil button:hover { background: var(--teal-25); text-decoration: underline; }
+.fil.mesure li { flex-shrink: 0; }
+.fil .fa-cur { flex-shrink: 0.5; }
+.fil .fa-cur span { color: var(--ink); font-weight: 700; }
+.fil .fa-ell { flex: none; }
+.fil .fa-ell span { color: var(--ink-subtle); padding: 0 4px; }
+.fil li { overflow: hidden; }
+.fil button:focus-visible { outline-offset: -3px; }
+/* Téléphone : le fil prend toute la largeur, sur une ligne à lui sous les boutons de la fiche. */
+@media (max-width: 900px) {
+  .dr-top { flex-wrap: wrap; row-gap: 2px; }
+  .dr-top .fil { order: 10; flex: 1 0 100%; }
+  .dr-top .fil:empty { display: none; }
+  .dr-top::before { content: ""; flex: 1; }
+  body.ag-typing .dr-top .fil { display: none; } /* clavier ouvert : la place va au fil Agent */
+  .fil button, .fil span { max-width: 11em; font-size: 12.5px; padding: 0 4px; }
+}
 .dr-top .kind { flex: 1; min-width: 0; font: 700 11.5px var(--font-body); text-transform: uppercase; letter-spacing: 2px; color: var(--ink-subtle); padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.ghost:hover { background: var(--teal-25); }

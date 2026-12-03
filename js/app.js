@@ -19,6 +19,7 @@ import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
 import { miroirApi, todoApi, pistesApi } from "./api.js";
 import { bindAgent, basculerAgent, allerAuFil, vueAgent } from "./agent.js";
 import { configurerMenu, menuMobile, chargerMenu } from "./menu.js";
+import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from "./ariane.js";
 
 // Vues disponibles. Menu aligné sur l'artefact « Pilotage RoseauSI », version 1795691780-62c5
 // (poc/pilotage-2026-11-26.html) : Ma journée, Vue d'ensemble, Pistes, Contacts, Journal, Projets, Actions.
@@ -132,13 +133,17 @@ function loginScreen(msg = "", sent = false) {
   });
 }
 
-// Pile des fiches ouvertes à la suite (bouton Retour de l'en-tête), remise à zéro à la fermeture.
-let ficheStack = [];
+// Fil d'Ariane des fiches (ariane.js, 03/12/2026) : il remplace la pile ficheStack et le bouton Retour de l'en-tête.
+configurerAriane({ libelle: (id) => VIEWS.find((x) => x.id === id)?.label ?? id, fermer: () => closeDrawer() });
 
 function route() {
   if (!session) return;
   const [, view = "journee", id, extra, extra2] = (location.hash || "#/journee").split("/");
   const v = VIEWS.find((x) => x.id === view) ?? VIEWS[0];
+  // Écran affiché avant cette adresse : départ du fil si une première fiche s'ouvre.
+  const ecran = $("#drawer").classList.contains("on") ? null : current?.id;
+  // Le fil d'abord : une fiche ou un écran qui échoue à s'afficher ne le laisse pas en retard sur l'adresse.
+  if (id) arianeFiche(location.hash, v.id, ecran); else arianeZero();
   if (v !== current) {
     current?.close?.(); current = v; shell(); v.mount($("#view"), $("#dr-body")); mountSearch($("#search"));
     // Retour sur une vue déjà lue : relue en arrière-plan si elle date de plus d'une minute (correctif du 26/11).
@@ -147,10 +152,6 @@ function route() {
     refreshBadges();
   }
   if (id) {
-    const h = location.hash;
-    if (ficheStack.length > 1 && ficheStack[ficheStack.length - 2] === h) ficheStack.pop();
-    else if (ficheStack[ficheStack.length - 1] !== h) ficheStack.push(h);
-    $("#dr-back").hidden = ficheStack.length < 2;
     if (id === "new" && v.openNew) openDrawer(() => v.openNew(extra, extra2));
     else openDrawer(() => v.open(id));
   } else closeDrawer(false);
@@ -183,12 +184,12 @@ function openDrawer(load) {
   load();
   if (!wasOpen) setTimeout(() => $("#drawer").focus({ preventScroll: true }), 50);
 }
+// Fermer la fiche (croix, Échap, écran de départ du fil) ramène à l'écran d'où la première fiche a été ouverte.
 function closeDrawer(updateHash = true) {
-  ficheStack = [];
   document.body.classList.remove("dr-open");
   $("#drawer").classList.remove("on");
   current?.close?.();
-  if (updateHash && location.hash.split("/").length > 2) location.hash = `#/${current.id}`;
+  if (updateHash && location.hash.split("/").length > 2) location.hash = `#/${vueDepart() ?? current.id}`;
 }
 
 async function applySession(s) {
@@ -232,7 +233,6 @@ document.addEventListener("click", (e) => {
   if (act === "logout") signOut();
   if (act === "reload") actualiser();
   if (act === "close") closeDrawer();
-  if (act === "back") history.back();
   if (act === "agent") basculerAgent();
   // Fiche étroite (téléphone) : le panneau Mes notes et agent est sous la fiche, un geste y mène. Lot 3 bis :
   // on fait défiler la zone de la fiche elle-même (scrollIntoView faisait aussi défiler la fiche fixe dans son
@@ -258,6 +258,7 @@ bindJournalDrawerEvents($("#dr-body"));
 bindGoogleEvents($("#app"));
 bindNotes($("#dr-side"));
 bindAgent($("#dr-side"));
+bindAriane();
 // Lot 3 : l'agent (ou une annulation) a écrit dans Notion : la fiche ouverte et la liste sont relues.
 window.addEventListener("cockpit:fiche-modifiee", () => {
   const [, , id] = (location.hash || "").split("/");
