@@ -16,7 +16,7 @@ import { journalView, bindJournalEvents, bindJournalDrawerEvents } from "./journ
 import { aTraiterView, reglagesView, bindGoogleEvents, lireIssueGoogle } from "./google.js";
 import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
-import { miroirApi, todoApi, pistesApi } from "./api.js";
+import { miroirApi, todoApi, pistesApi, reseauApi } from "./api.js";
 import { bindAgent, basculerAgent, allerAuFil, vueAgent } from "./agent.js";
 import { configurerMenu, menuMobile, chargerMenu } from "./menu.js";
 import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from "./ariane.js";
@@ -54,13 +54,24 @@ function navMobile() {
 const BADGE = { todo: { n: null, crit: true }, pistes: { n: null, crit: false } };
 const badge = (v) => BADGE[v.id] ? `<span class="nbadge${BADGE[v.id].crit ? " crit" : ""}" data-badge="${v.id}" ${BADGE[v.id].n ? "" : "hidden"}>${BADGE[v.id].n || ""}</span>` : "";
 let badgesAt = 0;
+// Étapes en cours du parcours réseau (libellés sans emoji), comptées dans le badge Pistes.
+const ETAPES_EN_COURS = ["Recommandé", "À contacter", "Contacté", "À relancer", "Échange fait"];
+const sansEmoji = (v) => String(v ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+/** Personnes en cours du parcours réseau dont la prochaine tâche est échue (échéance avant aujourd'hui, Paris). */
+const relancesReseau = (contacts, today) => (contacts || []).filter((c) => (!c.type || c.type === "Personne")
+  && ETAPES_EN_COURS.includes(sansEmoji(c.parcours)) && c.prochaine?.echeance && String(c.prochaine.echeance).slice(0, 10) < today).length;
+
 async function refreshBadges(force = false) {
   if (!session || (!force && Date.now() - badgesAt < 60_000)) return;
   badgesAt = Date.now();
   const today = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
-  const [t, p] = await Promise.allSettled([todoApi.list(), pistesApi.list()]);
+  const [t, p, r] = await Promise.allSettled([todoApi.list(), pistesApi.list(), reseauApi.list()]);
   if (t.status === "fulfilled") BADGE.todo.n = (t.value.tasks || []).filter((x) => x.etat !== "Terminé" && x.etat !== "Annulé" && x.echeance && x.echeance.slice(0, 10) < today).length;
-  if (p.status === "fulfilled") BADGE.pistes.n = p.value.synthese?.relancesDues?.length ?? null;
+  // Badge Pistes (04/12/2026) : relances dues des pistes, plus les personnes du parcours réseau en cours dont la
+  // prochaine tâche TO DO a une échéance passée.
+  const pers = r.status === "fulfilled" ? relancesReseau(r.value.contacts, today) : 0;
+  if (p.status === "fulfilled") BADGE.pistes.n = (p.value.synthese?.relancesDues?.length ?? 0) + pers;
+  else BADGE.pistes.n = r.status === "fulfilled" ? pers : null;
   for (const [id, b] of Object.entries(BADGE)) {
     document.querySelectorAll(`[data-badge="${id}"]`).forEach((el) => {
       el.hidden = !b.n; el.textContent = b.n || "";

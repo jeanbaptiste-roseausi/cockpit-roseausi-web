@@ -19,8 +19,10 @@ const S = {
   acreer: null, // lot 2 (suite) : contacts « À créer » et pistes actives sans contact, lus à la demande
 };
 
+// « Prochaine action » et « Date prochaine action » ne se modifient plus ici (04/12/2026) : la prochaine action est
+// la tâche TO DO liée, créée par « Planifier ». Le texte de Notion reste affiché en note libre, en lecture seule.
 const FIELD_ORDER = [
-  "Parcours réseau", "Prio", "Qualif Prospect", "Prochaine action", "Date prochaine action",
+  "Parcours réseau", "Prio", "Qualif Prospect",
   "Dernier échange", "Position", "Type", "Email", "Phone", "Linkedin", "Site web",
 ];
 const LABEL = { Phone: "Téléphone", Linkedin: "LinkedIn", Email: "Mail", "Parcours réseau": "Statut (parcours réseau)" };
@@ -319,15 +321,11 @@ function parcoursSec(o) {
   const frise = `<nav class="pfrise cfrise" aria-label="Étape du parcours réseau">${P_MAIN.map((l, i) => { const v = opt(l); return v ? `<button type="button" class="${i === idx ? "on" : i < idx ? "done" : ""}" data-cparc="${esc(v)}" aria-pressed="${i === idx}" ${dis}><span><i class="dot" style="background:${pCol(v)}"></i>${esc(pLab(v))}</span></button>` : ""; }).join("")}</nav>
     <div class="pexits"><span>Sorties</span><button type="button" class="${!c.parcours ? "on" : ""}" data-cparc="" aria-pressed="${!c.parcours}" ${dis}>Non suivi</button>${P_SIDE.map((l) => { const v = opt(l); return v ? `<button type="button" class="${["Relais", "Opportunité créée"].includes(l) ? "win " : ""}${curL === l ? "on" : ""}" data-cparc="${esc(v)}" aria-pressed="${curL === l}" ${dis}><i class="dot" style="background:${pCol(v)}"></i>${esc(pLab(v))}</button>` : ""; }).join("")}</div>`;
   const ld = c.dernierEchangeDirect;
-  const late = c.dateProchaineAction && String(c.dateProchaineAction).slice(0, 10) < new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
-  const pBusy = o.saving.has("pa");
   const z = rzOf(o, c.id);
   return `${frise}${busy ? `<p class="small muted">Enregistrement dans Notion…</p>` : ""}
-    <form class="form" id="cp-form" onsubmit="return false" style="margin-top:6px">
-      <div class="fld wide"><span class="lb">Dernier échange</span><b>${ld ? `<a href="#/journal/${esc(ld.id)}">${esc(fd(ld.date))}</a> · ${esc(ld.titre)}` : c.dernierEchange ? esc(fd(c.dernierEchange)) : "Aucun noté"}</b></div>
-      <div class="fld"><label for="cp-pa">Prochaine action${og("contacts", "Prochaine action")}</label><input id="cp-pa" value="${esc(o.paDraft?.pa ?? c.prochaineAction ?? "")}" placeholder="Appeler, envoyer un mail, proposer un café…" autocomplete="off" ${pBusy ? "disabled" : ""}></div>
-      <div class="fld"><label for="cp-dpa">Date${og("contacts", "Date prochaine action")} ${late ? `<span class="chip c-crit">en retard</span>` : ""}</label><input type="date" id="cp-dpa" value="${esc(String(o.paDraft?.dpa ?? c.dateProchaineAction ?? "").slice(0, 10))}" ${pBusy ? "disabled" : ""}></div>
-      <div class="mfoot wide"><button class="btn sm pri" type="button" data-cpact="pa" ${pBusy || !o.values ? "disabled" : ""}>${pBusy ? "Enregistrement…" : "Enregistrer dans Notion"}</button>${lab(c.parcours) !== "Opportunité créée" ? `<a class="btn sm" href="#/pistes/new/contact/${o.id}">${ic("target", "ic-sm")}Créer la piste</a>` : ""}</div></form>
+    <div class="form" style="margin-top:6px"><div class="fld wide"><span class="lb">Dernier échange</span><b>${ld ? `<a href="#/journal/${esc(ld.id)}">${esc(fd(ld.date))}</a> · ${esc(ld.titre)}` : c.dernierEchange ? esc(fd(c.dernierEchange)) : "Aucun noté"}</b></div></div>
+    ${prochaineBloc(o, z)}
+    ${lab(c.parcours) !== "Opportunité créée" ? `<div class="mfoot"><a class="btn sm" href="#/pistes/new/contact/${o.id}">${ic("target", "ic-sm")}Créer la piste</a></div>` : ""}
     ${recoBlocks(o, z, true)}`;
 }
 
@@ -385,18 +383,48 @@ async function setParcours(o, v, undoable = true) {
   finally { o.saving.delete("parcours"); renderDrawer(); }
 }
 
-async function saveProchaine(o) {
-  const pa = $("#cp-pa", drawerHost)?.value.trim() ?? "", dpa = $("#cp-dpa", drawerHost)?.value ?? "";
-  const c = o.contact;
-  if (pa === (c.prochaineAction || "") && dpa === String(c.dateProchaineAction || "").slice(0, 10)) { toast("Rien à enregistrer."); return; }
-  o.saving.add("pa"); o.paDraft = { pa, dpa }; renderDrawer();
+// Prochaine action d'une personne (04/12/2026, refonte Pistes lot 2) : sa tâche TO DO ouverte liée, hors tâches
+// de projet ou de piste, calculée par la fonction reseau (même règle que les pistes). « Planifier » crée la tâche.
+// Le texte « Prochaine action » de Notion reste affiché en note libre, en lecture seule : la page ne l'écrit plus.
+function prochaineBloc(o, z) {
+  const c = o.contact, busy = o.saving.has("plan");
+  const autres = z?.autresTaches ? ` <span class="small muted">et ${z.autresTaches} autre${z.autresTaches > 1 ? "s" : ""} tâche${z.autresTaches > 1 ? "s" : ""}</span>` : "";
+  const tache = o.rz === undefined ? `<p class="empty">Chargement de la prochaine action…</p>`
+    : !z || !z.prochaineCalculee ? `<p class="small muted">Prochaine action non calculée pour l'instant (TO DO illisible).</p>`
+    : z.prochaine ? `<p class="cp-next"><a href="#/todo/${esc(z.prochaine.id)}">${esc(z.prochaine.nom)}</a> ${z.prochaine.echeance ? due(z.prochaine.echeance) : `<span class="chip dash">Sans échéance</span>`}${autres}</p>`
+    : `<p class="nx-none">Aucune action planifiée</p>`;
+  return `<h3 class="sh">Prochaine action</h3>${tache}
+    <form class="planf" id="cp-plan" onsubmit="return false">
+      <label class="sr" for="cp-plan-n">Intitulé de la tâche</label><input class="inp" id="cp-plan-n" value="${esc(o.planDraft?.nom ?? "")}" placeholder="Appeler, envoyer un mail, proposer un café…" autocomplete="off" ${busy ? "disabled" : ""}>
+      <label class="sr" for="cp-plan-d">Échéance</label><input type="date" id="cp-plan-d" value="${esc(o.planDraft?.ech ?? "")}" ${busy ? "disabled" : ""}>
+      <button class="btn sm pri" type="button" data-cpact="planifier" ${busy ? "disabled" : ""}>${busy ? "Création…" : `${ic("plus", "ic-sm")}Planifier`}</button></form>
+    <p class="small muted" style="margin:4px 0 0">« Planifier » crée une tâche TO DO liée à ce contact.</p>
+    ${noteLibreContact(c)}`;
+}
+
+/** Texte « Prochaine action » de Notion, affiché tel quel, jamais modifié par la page. */
+function noteLibreContact(c) {
+  if (!c.prochaineAction && !c.dateProchaineAction) return "";
+  return `<div class="note-libre" id="cp-note-libre"><div class="nl-h">Note libre (Notion)${og("contacts", "Prochaine action")}</div>
+    ${c.prochaineAction ? `<p>${esc(c.prochaineAction)}</p>` : ""}${c.dateProchaineAction ? `<p class="small">Date notée : ${esc(fd(c.dateProchaineAction))}</p>` : ""}
+    <p class="small muted">Texte de la propriété « Prochaine action » de Notion. Il peut être périmé. La prochaine action est désormais la tâche TO DO liée.</p></div>`;
+}
+
+/** « Planifier » : crée la tâche TO DO liée au contact (intitulé, échéance), puis relit la fiche. */
+async function planifierContact(o) {
+  if (o.saving.has("plan")) return;
+  const nom = $("#cp-plan-n", drawerHost)?.value.trim() ?? "", ech = $("#cp-plan-d", drawerHost)?.value ?? "";
+  if (!nom) { toast("Donne un intitulé à la prochaine action.", "err"); $("#cp-plan-n", drawerHost)?.focus(); return; }
+  o.saving.add("plan"); o.planDraft = { nom, ech }; renderDrawer();
   try {
-    const r = await contactsApi.update(o.id, { "Prochaine action": pa || null, "Date prochaine action": dpa || null });
-    if (S.open === o) { o.contact = r.contact; o.values = r.values; o.paDraft = null; }
-    syncItem(r.contact); invalidateReseau();
-    toast("Prochaine action enregistrée dans Notion.");
+    await todoApi.create({ Nom: nom, "État": "A faire", ...(ech ? { "Échéance": ech } : {}), "👱‍♀️ Contacts": [o.id] });
+    if (S.open === o) o.planDraft = null;
+    toast(`Tâche créée dans TO DO${ech ? ` pour le ${fd(ech)}` : ""}, liée au contact.`);
+    invalidateReseau();
+    const [rz, t] = await Promise.all([reseauData(true).catch(() => o.rz), todoApi.list({ contact: o.id }).catch(() => null)]);
+    if (S.open === o) { o.rz = rz; if (t) o.tasks = t.tasks; }
   } catch (e) { toast(e.message, "err"); }
-  finally { o.saving.delete("pa"); renderDrawer(); }
+  finally { o.saving.delete("plan"); renderDrawer(); }
 }
 
 // ---- Échanges (artefact, timeline : directs, puis via la piste) ----
@@ -618,7 +646,7 @@ export async function contactIndex() {
 
 function form(o) {
   const ed = S.schema?.editable || {};
-  return `<form class="form" data-contact="${o.id}" onsubmit="return false">${FIELD_ORDER.filter((k) => ed[k]).map((k) => field(k, ed[k], o.values[k], o.saving.has(k))).join("")}</form>`;
+  return `<form class="form" data-contact="${o.id}" onsubmit="return false">${FIELD_ORDER.filter((k) => ed[k]).map((k) => field(k, ed[k], o.values[k], o.saving.has(k))).join("")}</form>${noteLibreContact(o.contact)}`;
 }
 
 function field(name, def, value, saving) {
@@ -690,15 +718,18 @@ export function bindDrawerEvents(root) {
     const p = e.target.closest("[data-cparc]");
     if (p && !p.disabled) { setParcours(o, p.dataset.cparc); return; }
     const a = e.target.closest("[data-cpact]")?.dataset.cpact;
-    if (a === "pa") saveProchaine(o);
+    if (a === "planifier") planifierContact(o);
     else if (a === "moi") relier(o, ME_ID, o.id);
     else if (a === "memoire-frais") loadMemoire(o, true);
   });
   // Mémoire : bascules et sous-pages lues à l'ouverture (même rendu que le compte rendu du Journal).
   bindContenu(root, () => { if (ownsDrawer("contacts") && S.open?.sec === "memoire") renderDrawer(); }, "contacts");
   root.addEventListener("input", (e) => {
-    if (!ownsDrawer("contacts") || !S.open || (e.target.id !== "cp-pa" && e.target.id !== "cp-dpa")) return;
-    S.open.paDraft = { pa: $("#cp-pa", root)?.value ?? "", dpa: $("#cp-dpa", root)?.value ?? "" };
+    if (!ownsDrawer("contacts") || !S.open || (e.target.id !== "cp-plan-n" && e.target.id !== "cp-plan-d")) return;
+    S.open.planDraft = { nom: $("#cp-plan-n", root)?.value ?? "", ech: $("#cp-plan-d", root)?.value ?? "" };
+  });
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.id === "cp-plan-n" && ownsDrawer("contacts") && S.open && !S.open.isNew) { e.preventDefault(); planifierContact(S.open); }
   });
   root.addEventListener("change", (e) => {
     if (e.target.dataset?.cprop) { saveField(e.target); return; }
