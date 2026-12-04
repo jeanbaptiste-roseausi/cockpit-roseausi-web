@@ -17,13 +17,21 @@ const S = {
   form: null, busy: new Set(), sel: null,
 };
 let host = null;
+// Écran Pistes en lignes (04/12/2026) : la vue Pistes dessine aussi les personnes du parcours, avec parcGo et
+// formBox. Elle prend alors le rendu de cette vue (ailleurs) ; la vue Réseau le reprend à son montage.
+let ailleurs = null;
+/** Pistes en lignes : lignes des personnes et formulaires dessinés dans `container` par `rendu`. */
+export function parcoursDans(container, rendu) { host = container; ailleurs = rendu; }
+/** État lu par l'écran Pistes (contacts, options du parcours, chargement, erreur). */
+export const reseauEtat = () => S;
+export const chargerReseau = (silent = false) => load(silent);
 
 export const reseauView = {
   id: "reseau",
   label: "Réseau",
   icon: "net",
   async mount(container) {
-    host = container;
+    host = container; ailleurs = null;
     if (modeDemande.reseau) { S.f.mode = modeDemande.reseau; modeDemande.reseau = null; S.sel = null; }
     render();
     if (!S.items) await load();
@@ -58,18 +66,18 @@ const isMe = (id) => nid(id) === nid(S.moi);
 /** Liste à relire au prochain affichage (piste créée ailleurs, parcours changé par la fonction pistes). */
 export const invalidateReseau = () => { if (host && document.body.contains(host) && S.items) load(true); else S.items = null; };
 export const lab = (v) => (v == null ? "" : String(v).replace(/^[^\p{L}\p{N}]+/u, "").trim());
-const isOrg = (c) => c?.type === "Organisation";
+export const isOrg = (c) => c?.type === "Organisation";
 const isRes = (c) => c?.type === "Réseau";
-const isPers = (c) => c && !isOrg(c) && !isRes(c);
+export const isPers = (c) => c && !isOrg(c) && !isRes(c);
 const HORS = (v) => lab(v) === "Contact"; // « 👨‍👩‍👧‍👦Contact » = hors parcours
 /** Étapes suivies dans le parcours (toutes sauf « hors parcours »), dans l'ordre de Notion. */
 const PARC = () => S.parcours.filter((v) => !HORS(v));
 // Étapes en cours, puis sorties réussies (Relais, Piste créée) et sorties (Nurturing, Sans suite), comme l'artefact.
-const P_ACT = ["Recommandé", "À contacter", "Contacté", "À relancer", "Échange fait"];
+export const P_ACT = ["Recommandé", "À contacter", "Contacté", "À relancer", "Échange fait"];
 const P_WIN = ["Relais", "Opportunité créée"];
 const P_OUT = ["Nurturing", "Pas pertinent"];
 const NEXT = { "Recommandé": "À contacter", "À contacter": "Contacté", "Contacté": "Échange fait", "À relancer": "Échange fait", "Échange fait": "Relais" };
-const optOf = (l) => S.parcours.find((v) => lab(v) === l);
+export const optOf = (l) => S.parcours.find((v) => lab(v) === l);
 // « Sans suite » passe du rouge au gris (artefact) : le rouge reste réservé aux échéances.
 const PARC_COL = { "Recommandé": "#8a6a4a", "À contacter": "#7a7a7a", "Contacté": "#b8902a", "À relancer": "#7b5aa6", "Échange fait": "#c0702a", "Relais": "#2e8b6a", "Opportunité créée": "#1f7a5a", "Nurturing": "#3a6fa8", "Pas pertinent": "#8a9291", "Contact": "#b0567a" };
 export const pCol = (v) => PARC_COL[lab(v)] || "#7a7a7a";
@@ -88,13 +96,14 @@ function kindOf(c) {
 }
 const KIND = { me: "Toi", client: "Client ou partenaire", reseau: "Réseau", prospect: "Prospect", org: "Organisation", res: "Réseau thématique" };
 const av = (c) => `<span class="av k-${kindOf(c)}" aria-hidden="true">${esc(initials(c.nom))}</span>`;
-const orgsOf = (c) => (c.rattacheA || []).map(C).filter(Boolean);
+export const orgsOf = (c) => (c.rattacheA || []).map(C).filter(Boolean);
 const today = () => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
 const name = (c) => (isMe(c.id) ? "moi, réseau perso" : c.nom.trim());
 
 // ---------------- Vue ----------------
 
 function render() {
+  if (ailleurs) { ailleurs(); return; }
   if (!host) return;
   const f = S.f;
   const head = `<div class="bar">${modesSeg("reseau", f.mode, (m) => `data-rzf="mode:${m}"`)}
@@ -116,15 +125,18 @@ let focusAfter = null; // sélecteur à refocaliser après le rendu (geste au cl
 
 const late = (c) => !!c.dateProchaineAction && c.dateProchaineAction.slice(0, 10) < today();
 const isToday = (c) => !!c.dateProchaineAction && c.dateProchaineAction.slice(0, 10) === today();
-const byOf = (c) => c.recommandePar.map((id) => (isMe(id) ? { nom: "moi, réseau perso" } : C(id))).filter(Boolean);
+export const byOf = (c) => c.recommandePar.map((id) => (isMe(id) ? { nom: "moi, réseau perso" } : C(id))).filter(Boolean);
 const toOf = (c) => c.aRecommande.length;
 
 /** Bouton vers l'étape suivante et menu « ⋯ » des autres étapes, communs aux lignes et aux cartes. */
-function parcGo(c) {
+export function parcGo(c) {
   const busy = S.busy.has(c.id), cur = lab(c.parcours);
-  const nx = NEXT[cur] && optOf(NEXT[cur]);
+  // Échange fait (le pont, 04/12/2026) : « Piste › » ouvre la création d'une piste rattachée à ce contact, qui passe
+  // la personne à Opportunité créée. Relais reste dans le menu.
+  const nx = cur !== "Échange fait" && NEXT[cur] && optOf(NEXT[cur]);
   // Relais : bouton « Piste » (artefact), qui ouvre la création d'une piste préremplie et rattachée à ce contact.
-  const main = nx ? `<button class="btn sm" data-rznext="${c.id}" data-v="${esc(nx)}" ${busy ? "disabled" : ""} title="Passer à ${esc(pLab(nx))}">${esc(pLab(nx))} ›</button>`
+  const main = cur === "Échange fait" ? `<a class="btn sm" href="#/pistes/new/contact/${c.id}" data-rzpiste="${c.id}" title="Créer une piste rattachée à ${esc(c.nom.trim())}">Piste ›</a>`
+    : nx ? `<button class="btn sm" data-rznext="${c.id}" data-v="${esc(nx)}" ${busy ? "disabled" : ""} title="Passer à ${esc(pLab(nx))}">${esc(pLab(nx))} ›</button>`
     : cur === "Relais" ? `<a class="btn sm ghost" href="#/pistes/new/contact/${c.id}" data-rzpiste="${c.id}" title="Créer une piste rattachée à ${esc(c.nom.trim())}">${ic("target", "ic-sm")}Piste</a>` : "";
   const grp = (l, ks) => { const opts = ks.map(optOf).filter(Boolean); return opts.length ? `<span class="pm-g">${l}</span>${opts.map((v) => `<button type="button" class="${c.parcours === v ? "on" : ""}" data-rzset="${c.id}" data-v="${esc(v)}" ${busy ? "disabled" : ""} ${c.parcours === v ? 'aria-current="true"' : ""}><i class="dot" style="background:${pCol(v)}"></i>${esc(pLab(v))}</button>`).join("")}` : ""; };
   return `<div class="pgo">${main}<details class="pmenu" data-rzmenu="${c.id}"><summary aria-label="Changer l'étape de ${esc(c.nom.trim())}" title="Autre étape">⋯</summary><div class="pm-pop">${grp("Étapes", P_ACT)}${grp("Sorties réussies", P_WIN)}${grp("Sorties", [...P_OUT, "Contact"])}</div></details></div>`;
@@ -201,7 +213,7 @@ function choices(filter) {
 }
 const idOf = (list, v) => list.find(([l]) => nrm(l) === nrm(String(v || "").trim()))?.[1] ?? null;
 
-function formBox() {
+export function formBox() {
   const fm = S.form;
   if (!fm) return "";
   const busy = S.busy.has("form");
@@ -289,7 +301,7 @@ export function toastLien(r, recommandeur, recommande, apres = () => {}) {
 }
 
 /** Change l'étape dans Notion ; « Annuler » pendant 6 secondes remet l'étape d'avant (artefact). */
-async function setParcours(id, v, undoable = true) {
+export async function setParcours(id, v, undoable = true) {
   const c = C(id); if (!c || c.parcours === v || S.busy.has(id)) return;
   const was = c.parcours;
   S.busy.add(id); render();

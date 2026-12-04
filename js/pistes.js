@@ -4,7 +4,8 @@
 import { croixAnnuler } from "./annuler.js";
 import { pistesApi, todoApi, projetsIndex } from "./api.js";
 import { contactIndex, invalidateACreer, refreshContacts } from "./contacts.js";
-import { invalidateReseau } from "./reseau.js";
+import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox } from "./reseau.js";
+import { lignesHTML, bindLignes } from "./pipeline.js";
 import { setTaskEtat } from "./todo.js";
 import { $, esc, ic, nrm, fd, due, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, fmtIcon, taSpan, chip, syncOf, syncSpan, staleBanner, initials, setNoteSaver, swapHTML } from "./ui.js";
 import { og } from "./origines.js";
@@ -14,10 +15,17 @@ import { jetonsHTML } from "./jetons.js";
 const S = {
   items: null, etapes: [], origines: [], issues: [], synthese: null, regles: null, pn: {}, cn: {},
   loading: false, error: null, synchro: null,
-  f: { mode: "pilotage", vue: "actives", prio: "", src: "", q: "", st: "", ent: "actives" },
+  f: { mode: "lignes", vue: "actives", prio: "", src: "", q: "", st: "", ent: "actives" },
+  // Mode Lignes (04/12/2026, pipeline.js) : recherche, origine (Tout, Réseau, Commercial), priorité, étape ou sortie
+  // de la frise, origine précise venue de l'entonnoir (tag, toutes), tri, piste dont le formulaire Planifier est ouvert.
+  lf: { q: "", orig: "", prio: "", st: "", tag: null, toutes: false, tri: "", plan: null },
   open: null, busy: new Set(),
 };
 let host = null, drawerHost = null;
+/** Écran Pistes affiché (close sert aussi à la fermeture de la fiche : l'adresse fait foi). */
+const actif = () => (location.hash || "").split("/")[1] === "pistes";
+/** Piste à ouvrir avec la confirmation « Marquer gagnée » (menu « ⋯ » d'une ligne). */
+let gagneDemande = null;
 
 export const pistesView = {
   id: "pistes",
@@ -26,14 +34,16 @@ export const pistesView = {
   icon: "target",
   async mount(container, drawer) {
     host = container; drawerHost = drawer;
+    // Les personnes du parcours sont lues et écrites par la vue Réseau, dessinées ici (mode Lignes).
+    parcoursDans(container, () => render());
     render();
-    if (!S.items) await load();
+    await Promise.all([S.items ? null : load(), reseauEtat().items ? null : chargerReseau()]);
   },
   open: openPiste,
   // #/pistes/new (bouton « + Piste ») et #/pistes/new/contact/<id> (bouton « Piste » du parcours réseau).
   openNew: (kind, id) => openNewPiste(kind === "contact" ? id : null),
   close: () => { S.open = null; },
-  reload: () => load(),
+  reload: () => Promise.all([load(), chargerReseau(true)]),
 };
 
 /** Relit les pistes (après un geste fait ailleurs : contact créé et rattaché, tâche créée). */
@@ -133,21 +143,24 @@ function filtered(ignoreSt) {
 }
 
 function render() {
-  if (!host) return;
-  const f = S.f;
+  if (!host || !actif()) return;
+  const f = S.f, lignes = f.mode === "lignes" || (f.mode === "tableau" && mobile());
   const seg = (key, val, lbl) => `<button class="${f[key] === val ? "on" : ""}" data-pif="${key}:${val}">${lbl}</button>`;
-  const filters = f.mode === "pilotage" ? "" : `<div class="seg" role="group" aria-label="Pistes">${seg("vue", "actives", "Actives")}${seg("vue", "gagnees", "Gagnées")}${seg("vue", "partenaires", "Partenaires")}${seg("vue", "pause", "En pause")}${seg("vue", "toutes", "Toutes")}</div>
+  const filters = f.mode === "pilotage" || lignes ? "" : `<div class="seg" role="group" aria-label="Pistes">${seg("vue", "actives", "Actives")}${seg("vue", "gagnees", "Gagnées")}${seg("vue", "partenaires", "Partenaires")}${seg("vue", "pause", "En pause")}${seg("vue", "toutes", "Toutes")}</div>
     <label class="sr" for="pi-prio">Priorité</label><select class="sel" id="pi-prio" data-pisel="prio"><option value="">Toutes priorités</option>${[3, 2, 1, 0].map((n) => `<option value="${n}" ${f.prio === String(n) ? "selected" : ""}>${n ? "★".repeat(n) : "Froide"}</option>`).join("")}</select>
     <label class="sr" for="pi-src">Origine</label><select class="sel" id="pi-src" data-pisel="src"><option value="">Toutes origines</option>${S.origines.map((t) => `<option value="${esc(t)}" ${f.src === t ? "selected" : ""}>${esc(lab(t))}</option>`).join("")}</select>
     <label class="sr" for="pi-q">Filtrer les pistes</label><input class="inp grow" id="pi-q" type="search" placeholder="Filtrer par nom, contact, action…" value="${esc(f.q)}" autocomplete="off">`;
-  const head = `<div class="bar"><a class="btn sm pri" href="#/pistes/new">${ic("plus", "ic-sm")}Piste</a><div class="seg" role="group" aria-label="Affichage">${seg("mode", "pilotage", ic("layers", "ic-sm") + " Pilotage")}${seg("mode", "tableau", ic("board", "ic-sm") + " Tableau")}${seg("mode", "liste", ic("list", "ic-sm") + " Liste")}</div>${filters}</div>`;
+  const head = `<div class="bar"><a class="btn sm pri" href="#/pistes/new">${ic("plus", "ic-sm")}Piste</a>${f.mode === "pilotage" ? "" : `<button class="btn sm" data-rzact="new">${ic("plus", "ic-sm")}Personne recommandée</button><button class="btn sm" data-rzact="lien">${ic("link", "ic-sm")}Relier deux contacts</button>`}<div class="seg" role="group" aria-label="Affichage">${seg("mode", "lignes", ic("list", "ic-sm") + " Lignes")}${seg("mode", "tableau", ic("board", "ic-sm") + " Tableau")}${seg("mode", "pilotage", ic("layers", "ic-sm") + " Pilotage")}</div>${filters}</div>`;
   let body;
   if (S.error) body = `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(S.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`;
   else if (!S.items) body = `<div class="card"><p class="empty">Chargement des pistes depuis Notion…</p></div>`;
-  else body = `${staleBanner(S.synchro)}` + (f.mode === "pilotage" ? pilotage() : f.mode === "tableau" && !mobile() ? tableau() : liste());
+  else body = `${staleBanner(S.synchro)}` + (f.mode === "pilotage" ? pilotage() : lignes ? syncLine(mobile() && f.mode === "tableau" ? " Sur téléphone, le tableau s'affiche en lignes." : "") + lignesHTML(CTX) : (reseauEtat().items ? formBox() : "") + tableau());
   const active = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   host.innerHTML = head + body;
-  if (active === "pi-q") { const i = $("#pi-q", host); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
+  if (active === "pi-q" || active === "pl-q") { const i = $("#" + active, host); i?.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
+  else if (active && /^(rz-|ln-)/.test(active)) $("#" + CSS.escape(active), host)?.focus();
+  // Après une écriture depuis une ligne, le focus revient sur son menu « ⋯ » (geste au clavier).
+  if (S.focus && !S.busy.size) { host.querySelector(S.focus)?.focus(); S.focus = null; }
 }
 
 const syncLine = (extra = "") => `<p class="small muted" style="margin:-4px 0 12px">${syncSpan(S.synchro, true)}${S.loading ? ", mise à jour…" : ""}.${extra}</p>`;
@@ -232,13 +245,6 @@ function tableau() {
   return syncLine(` ${list.length} pistes. Glisse une carte d'une colonne à l'autre pour changer son étape dans Notion.`) + `<div class="board piboard">${cols}</div>`;
 }
 
-function liste() {
-  const f = S.f, list = filtered(true);
-  const shown = f.st ? list.filter((p) => p.etape === f.st) : list;
-  return syncLine(mobile() && f.mode === "tableau" ? " Sur téléphone, le tableau s'affiche en liste ; l'étape se change dans la fiche." : "") + `<div class="chips" style="margin-bottom:12px"><button class="chip ${!f.st ? "st-encours" : ""}" data-pif="st:">Toutes les étapes · ${list.length}</button>${S.etapes.map((st) => `<button class="chip ${f.st === st ? "st-encours" : ""}" data-pif="st:${esc(st)}"><i class="dot" style="background:${stCol(st)}"></i>${esc(lab(st))} · ${list.filter((p) => p.etape === st).length}</button>`).join("")}</div>
-    <div class="plist">${shown.map((p) => pisteCard(p, false)).join("") || `<p class="empty">Aucune piste pour ces filtres.</p>`}</div>`;
-}
-
 // ---------------- Écriture ----------------
 
 /** Modifie une piste dans Notion, puis met à jour la liste, la fiche et la synthèse. */
@@ -269,7 +275,8 @@ async function openPiste(id) {
   const fromList = byId(id);
   const sec = nextSec?.id === id ? nextSec.sec : S.open?.id === id ? S.open.sec : "synthese";
   nextSec = null;
-  S.open = { id, p: fromList ? { ...fromList, partial: true } : null, values: null, error: null, sec, gagne: false, plan: false, done: new Map() };
+  const gagne = gagneDemande === id; gagneDemande = null;
+  S.open = { id, p: fromList ? { ...fromList, partial: true } : null, values: null, error: null, sec, gagne, plan: false, done: new Map() };
   if (sec === "contacts") loadContacts();
   setDrawerOwner("pistes");
   renderDrawer();
@@ -592,13 +599,25 @@ window.addEventListener("cockpit:tache-etat", (e) => {
 
 // ---------------- Événements ----------------
 
+/** Ce que le mode Lignes (pipeline.js) lit et appelle dans cette vue. */
+const CTX = {
+  S, update, withBusy, planForm, stars, starsN, stCol,
+  render: () => render(),
+  ici: () => !!host && actif() && document.body.contains(host),
+  relireReseau: () => chargerReseau(),
+  // « Gagnée » du menu : la fiche s'ouvre avec la confirmation existante.
+  gagner: (id) => { gagneDemande = id; location.hash = `#/pistes/${id}`; },
+};
+
 export function bindPistesEvents(root) {
+  bindLignes(root, CTX);
   root.addEventListener("click", (e) => {
     if (!host || !root.contains(host)) return;
     const f = e.target.closest("[data-pif]");
     if (f) { const [k, ...v] = f.dataset.pif.split(":"); S.f[k] = v.join(":"); render(); return; }
     const en = e.target.closest("[data-pient]");
-    if (en) { const [st, o] = en.dataset.pient.split("|"); Object.assign(S.f, { mode: "liste", st, src: o, vue: S.f.ent === "actives" ? "actives" : "toutes" }); render(); }
+    // Entonnoir : les pistes de l'étape et de l'origine, en lignes (la Liste en cartes est remplacée le 04/12/2026).
+    if (en) { const [st, o] = en.dataset.pient.split("|"); S.f.mode = "lignes"; Object.assign(S.lf, { st: "p:" + st, tag: o, toutes: S.f.ent !== "actives", orig: "", prio: "", q: "" }); render(); }
   });
   root.addEventListener("input", (e) => { if (e.target.id === "pi-q") { S.f.q = e.target.value; render(); } });
   root.addEventListener("change", (e) => {
@@ -616,8 +635,12 @@ export function bindPistesEvents(root) {
     e.preventDefault(); col.classList.remove("over");
     const id = dragId, st = col.dataset.pidrop; dragId = null;
     const p = byId(id); if (!p || p.etape === st) return;
+    const avant = p.etape;
     p.etape = st; render(); // affichage immédiat, remis à la valeur de Notion en cas de refus
-    withBusy(id, () => update(id, { "Status": st }, `Étape : ${lab(st)}.`).catch((err) => { load(true); throw err; }));
+    // « Annuler » pendant 6 secondes remet l'étape d'avant (04/12/2026).
+    let ok = false;
+    withBusy(id, () => update(id, { "Status": st }).then(() => { ok = true; }).catch((err) => { load(true); throw err; }))
+      .then(() => { if (ok) toastUndo(`${p.nom}, ${lab(st)}. Enregistré dans Notion.`, () => withBusy(id, () => update(id, { "Status": avant || null }, `${p.nom} revient à ${avant ? lab(avant) : "une étape vide"}.`))); });
   });
 }
 

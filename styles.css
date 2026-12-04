@@ -815,6 +815,26 @@ a.arow:hover .an { color: var(--teal-strong); }
   .seg a { flex: 1; justify-content: center; padding: 6px 8px; }
 }
 
+/* ---- Pistes en lignes (04/12/2026) : frise en deux temps, Réseau puis Pistes ; lignes des personnes et des pistes ---- */
+.pfrise2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; margin: 4px 0 8px; }
+.ptemps { min-width: 0; }
+.pt-l { display: block; font: 700 11px var(--font-body); color: var(--ink-subtle); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 3px 2px; }
+.ptemps .pfrise { margin: 0; }
+.pl-bar .seg { flex: none; }
+.pl-who { flex-direction: row; align-items: center; gap: 10px; }
+.pl-wt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-who .av { width: 32px; height: 32px; font-size: 11px; }
+.pl-cible { background: var(--teal-25); color: var(--teal-strong); }
+.pl-row { cursor: pointer; }
+.pl-row .pr-act a { color: inherit; text-decoration: none; }
+.pl-row .pr-act a:hover { color: var(--teal-strong); text-decoration: underline; text-underline-offset: 3px; }
+.pl-row .pr-act .planf { flex-basis: 100%; margin-top: 2px; }
+.pl-row .pr-n .stars { margin-left: 4px; font-weight: 400; }
+@media (max-width: 900px) {
+  .pfrise2 { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .pl-bar .seg { flex: 1 1 auto; }
+}
+
 /* ---- Champs de rattachement en jetons (artefact) ---- */
 .picker { position: relative; }
 .pk-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 44px; padding: 5px 8px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); cursor: text; }
