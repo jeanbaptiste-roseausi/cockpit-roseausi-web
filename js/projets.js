@@ -1,5 +1,6 @@
 // Vue « Projets » : une carte par mission (règles calculées par la fonction projets), fiche complète
 // avec la page Contexte, les tâches ouvertes et les derniers échanges, changement d'état.
+import { boutonPreparer } from "./preparation.js";
 import { croixAnnuler } from "./annuler.js";
 import { projetsApi } from "./api.js";
 import { setTaskEtat } from "./todo.js";
@@ -122,6 +123,7 @@ function renderDrawer() {
   swapHTML(drawerHost, `
     <div class="pj-head"><div class="dact">
         <a class="btn sm pri" href="#/todo/new/projet/${p.id}">${ic("plus", "ic-sm")}Tâche</a>
+        ${boutonPreparer({ projet: p.id })}
         ${full && S.options ? `<button class="btn sm" data-pparam="1" aria-expanded="${o.params ? "true" : "false"}">${ic("note", "ic-sm")}Paramètres</button>` : ""}
         ${full ? (p.contexte ? `<a class="btn sm" href="${esc(p.contexte.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Page Contexte</a>` : `<span class="chip dash">Pas de page Contexte</span>`) : ""}
       </div>

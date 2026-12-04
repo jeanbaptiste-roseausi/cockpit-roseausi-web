@@ -208,6 +208,12 @@ export const journalApi = {
   contenu: (id, frais = false) => call("journal", `/${id}/contenu${frais ? "?frais=1" : ""}`),
   bloc: (id, bloc) => call("journal", `/${id}/contenu/${bloc}`),
   initiatives: () => call("journal", "/initiatives"),
+  // Préparer une réunion (04/12/2026) : cartes Prépa, choix du formulaire, création, texte de préparation.
+  preparations: (depuis) => call("journal", `/preparations${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`),
+  choix: (contact) => call("journal", `/choix${contact ? `?contact=${encodeURIComponent(contact)}` : ""}`),
+  preparer: (values) => call("journal", "/preparation", { method: "POST", body: values }),
+  preparation: (id) => call("journal", `/${id}/preparation`),
+  ecrirePreparation: (id, texte, avant) => call("journal", `/${id}/preparation`, { method: "PUT", body: { texte, avant } }),
 };
 
 // Lot 5b : liaison Google (google-auth) et lectures Gmail et Agenda (google), chargées à part de chaque bloc :

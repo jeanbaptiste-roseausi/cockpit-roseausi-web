@@ -8,6 +8,7 @@ import { monterCarteAppli } from "./appli.js";
 import { monterCartePlafond } from "./plafond.js";
 import { monterCarteMenu } from "./menu.js";
 import { monterCarteAutomates } from "./sante.js";
+import { boutonRdv } from "./preparation.js";
 
 // ---------------- Petit magasin des lectures Google (une entrée par bloc) ----------------
 
@@ -63,14 +64,14 @@ export function jourLabel(iso, today) {
   return n === 1 ? "Demain" : `${JOURS[d.getUTCDay()]} ${d.getUTCDate()}`;
 }
 
-/** Rendez-vous : heure, titre, fiches reliées, liens visio et agenda. */
+/** Rendez-vous : heure, titre, fiches reliées, liens visio et agenda ; « Préparer » ou « Préparation » s'il est à venir (04/12/2026). */
 export function rdvRow(r) {
   const h = r.journee ? "Journée" : `${hm(r.debut)}${r.fin ? `<small>${hm(r.fin)}</small>` : ""}`;
   const ext = r.participants.filter((p) => !p.contact).length;
   return `<div class="row rdv"><span class="rdv-h">${h}</span><div class="rm"><div class="rt">${r.lien ? `<a class="lnk ttl" href="${esc(r.lien)}" target="_blank" rel="noopener">${esc(r.titre)}</a>` : esc(r.titre)}</div>
     <div class="chips" style="margin-top:6px">${r.fiches.map(ficheChip).join("")}${ext ? `<span class="chip">${ext} autre${ext > 1 ? "s" : ""} participant${ext > 1 ? "s" : ""}</span>` : ""}${r.reponse === "needsAction" ? `<span class="chip st-attente">À répondre</span>` : r.reponse === "tentative" ? `<span class="chip">Peut-être</span>` : ""}${!r.fiches.length ? `<span class="chip dash">Aucune fiche reliée</span>` : ""}</div>
     ${r.lieu ? `<div class="rs clamp2">${esc(r.lieu)}</div>` : ""}</div>
-    <div class="rr">${r.visio ? `<a class="btn sm" href="${esc(r.visio)}" target="_blank" rel="noopener">Visio</a>` : ""}</div></div>`;
+    <div class="rr">${boutonRdv(r)}${r.visio ? `<a class="btn sm" href="${esc(r.visio)}" target="_blank" rel="noopener">Visio</a>` : ""}</div></div>`;
 }
 
 /** Fil Gmail : objet, expéditeur, extrait, contacts, lien vers Gmail (l'envoi reste dans Gmail). */

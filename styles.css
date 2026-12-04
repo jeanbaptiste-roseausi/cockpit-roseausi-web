@@ -1372,3 +1372,30 @@ body.ed-on #agp { visibility: hidden; }
 .rp-list a:hover { text-decoration: underline; }
 .rp-list .rp-n { margin-left: auto; font-size: 13px; color: var(--ink-muted); }
 .rp-list .rp-n b { color: var(--ink); }
+
+/* Préparer une réunion (04/12/2026) : formulaire partagé (web/js/preparation.js), groupe « À venir » du Journal,
+   zone de préparation de la fiche. Lisible sur un iPhone de 375 px : plein écran, une colonne. */
+.prep-ov { position: fixed; inset: 0; z-index: 88; background: rgba(10, 20, 19, .42); display: grid; place-items: center; padding: 16px; }
+.prep { width: min(620px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.prep-h { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 18px; border-bottom: 1px solid var(--line); }
+.prep-h h2 { flex: 1; margin: 0; font-size: 18px; }
+.prep-b { padding: 14px 18px; overflow: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.prep-b .fld .lb { font-weight: 700; font-size: 13px; }
+.prep-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.prep-b textarea, .prep-zone textarea { font-family: inherit; line-height: 1.45; min-height: 200px; }
+.prep-f { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 18px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
+body.prep-on { overflow: hidden; }
+@media (max-width: 600px) {
+  .prep-ov { padding: 0; place-items: stretch; }
+  .prep { width: 100%; max-height: none; height: 100dvh; border-radius: 0; border: 0; padding-top: env(safe-area-inset-top); }
+  .prep-f .btn { flex: 1; justify-content: center; }
+}
+.chip.prepa, .badge-prepa { background: var(--teal-50); color: var(--teal-strong); font-weight: 700; }
+.rr .prep-ok, .dpnext .prep-ok { color: var(--teal-strong); }
+.dpnext .btn { align-self: flex-start; margin-top: 4px; }
+.prep-zone { display: flex; flex-direction: column; gap: 8px; }
+.prep-zone textarea { width: 100%; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 10px 12px; font-size: 15px; resize: vertical; }
+.prep-zone .mfoot { justify-content: flex-start; }
+.prep-ro { border-left: 3px solid var(--teal-50); padding-left: 12px; }
+.prep-sec + .prep-sec { margin-top: 18px; }
+.jprep-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

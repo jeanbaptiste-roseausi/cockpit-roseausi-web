@@ -7,6 +7,7 @@ import { interRow } from "./journee.js";
 import { jetonsHTML } from "./jetons.js";
 import { gread, gstate, gsrc, filRow } from "./google.js";
 import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
+import { boutonPreparer } from "./preparation.js";
 import { ppTxt, ppLink, ppBtn, ppBand, saFold } from "./props.js";
 import { setTaskEtat } from "./todo.js";
 import { $, esc, ic, nrm, fd, toast, toastUndo, setDrawerOwner, ownsDrawer, ficheTop, renderSide, sideHTML, ficheTabs, etatChip, taSpan, chip, syncOf, syncSpan, staleBanner, isDone } from "./ui.js";
@@ -68,7 +69,8 @@ function render() {
   const head = `<div class="bar"><div class="seg" role="group" aria-label="Affichage">${seg("vue", "liste", ic("list", "ic-sm") + " Liste")}${seg("vue", "semaine", ic("grid", "ic-sm") + " Semaine")}</div>
     <div class="seg" role="group" aria-label="Format">${seg("fmt", "", "Tout")}${seg("fmt", "atelier", "Ateliers")}${seg("fmt", "reunion", "Réunions")}${seg("fmt", "call", "Appels")}${seg("fmt", "autre", "Sans format")}</div>
     <label class="sr" for="jf-l">Rattachement</label><select class="sel" id="jf-l" data-jfsel="lien"><option value="">Tous les rattachements</option><option value="pistes" ${f.lien === "pistes" ? "selected" : ""}>Liées à une piste</option><option value="none" ${f.lien === "none" ? "selected" : ""}>Non rattachées</option>${prj.map((p) => `<option value="${p.id}" ${f.lien === p.id ? "selected" : ""}>${esc(p.nom)}</option>`).join("")}</select>
-    <label class="sr" for="jf-q">Filtrer</label><input class="inp grow" id="jf-q" type="search" placeholder="Titre, piste, projet, contact…" value="${esc(f.q)}" autocomplete="off"></div>`;
+    <label class="sr" for="jf-q">Filtrer</label><input class="inp grow" id="jf-q" type="search" placeholder="Titre, piste, projet, contact…" value="${esc(f.q)}" autocomplete="off">
+    ${boutonPreparer({}, { cls: "btn sm pri" })}</div>`;
   const list = f.src === "gmail" ? [] : filtered();
   // Lot 5b : échanges Gmail des contacts, à côté des entrées du Journal de bord (vue Liste).
   const gm = f.src === "journal" || f.vue !== "liste" ? null : gread("journal-gmail", () => googleApi.journal(), render);
@@ -79,8 +81,24 @@ function render() {
   const intro = `<div class="seg" role="group" aria-label="Source" style="margin:-4px 0 10px">${seg("src", "", "Tout")}${seg("src", "journal", "Journal de bord")}${seg("src", "gmail", ic("mail", "ic-sm") + " Gmail")}</div>
     ${f.src === "gmail" ? "" : `<p class="small muted" style="margin:-4px 0 10px">${list.length} entrée${list.length > 1 ? "s" : ""} du Journal de bord depuis le ${esc(fd(d.depuis))}. ${esc(d.exclus)} ${syncSpan(syncOf(d), true)}${S.loading ? ", mise à jour…" : ""}.</p>`}${gline}`;
   const active = document.activeElement?.id, pos = document.activeElement?.selectionStart;
-  host.innerHTML = head + staleBanner(syncOf(d)) + intro + (f.vue === "semaine" ? week(list) : weeks(list));
+  host.innerHTML = head + staleBanner(syncOf(d)) + intro + (f.vue === "liste" && f.src !== "gmail" ? aVenir() : "") + (f.vue === "semaine" ? week(list) : weeks(list));
   if (active === "jf-q") { const i = $("#jf-q", host); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
+}
+
+// Préparations pas encore tenues (04/12/2026) : groupe « À venir » en tête de la liste, badge « Prépa ».
+function aVenir() {
+  const d = S.data, q = nrm(S.f.q.trim());
+  const l = (d.preparations || []).filter((p) => !q || nrm([p.titre, ...p.projets.map((id) => d.projetsNoms[id]), ...p.contacts.map((id) => d.contactsNoms[id])].join(" ")).includes(q));
+  if (!l.length) return "";
+  return `<div class="card" data-avenir><div class="wk">À venir · ${l.length}</div><div class="list">${l.map(prepaRow).join("")}</div></div>`;
+}
+function prepaRow(p) {
+  const d = S.data;
+  const pj = p.projets.map((id) => d.projetsNoms?.[id]).find(Boolean);
+  const when = p.date ? `${fd(p.date)}${/T/.test(p.date) ? " à " + new Date(p.date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h ") : ""}` : "";
+  return `<a class="row" href="#/journal/${esc(p.id)}" data-prepa-row="${esc(p.id)}"><span class="ifmt sm">${ic("note", "ic-sm")}</span>
+    <div class="rm"><div class="rt">${esc(p.titre)}</div><div class="rs">${esc(when)}</div>
+    <div class="chips" style="margin-top:6px"><span class="chip prepa">Prépa</span>${pj ? `<span class="chip pj">${ic("folder", "ic-sm")}${esc(pj)}</span>` : ""}${p.contacts.length ? `<span class="chip">${p.contacts.length} contact${p.contacts.length > 1 ? "s" : ""}</span>` : ""}</div></div></a>`;
 }
 
 function weeks(list) {
@@ -158,7 +176,7 @@ async function openEntree(id, keepSec = false) {
   const same = S.open?.id === id;
   const sec = keepSec && same ? S.open.sec : "synthese";
   S.open = { id, e: same ? S.open.e : null, partial: fromList, actions: same ? S.open.actions : null, choix: S.open?.choix ?? S.data?.choix ?? null, error: null, sec, form: same ? S.open.form : false,
-    contenu: same ? S.open.contenu : null, cErr: null, inits: S.open?.inits ?? null };
+    contenu: same ? S.open.contenu : null, cErr: null, inits: S.open?.inits ?? null, prep: same ? S.open.prep : null };
   setDrawerOwner("journal");
   renderDrawer();
   lireContenu(id);
@@ -166,6 +184,7 @@ async function openEntree(id, keepSec = false) {
     const r = await journalApi.get(id);
     if (S.open?.id !== id) return;
     Object.assign(S.open, { e: r.entree, actions: r.actions, choix: r.choix, synchro: syncOf(r), error: null });
+    if (r.entree.prepaNonTenue && !S.open.prep?.sale) lirePrep(id);
   } catch (e) { if (S.open?.id === id) S.open.error = e.message; }
   renderDrawer();
 }
@@ -179,6 +198,36 @@ async function lireContenu(id, frais = false) {
     Object.assign(S.open, { contenu: c, cErr: null });
   } catch (e) { if (S.open?.id === id) Object.assign(S.open, { cErr: e.message }); }
   renderDrawer();
+}
+
+/** Texte de préparation d'une carte Prépa pas encore tenue (04/12/2026), modifiable dans la fiche. */
+async function lirePrep(id) {
+  try {
+    const r = await journalApi.preparation(id);
+    if (S.open?.id !== id) return;
+    S.open.prep = { ...r, brouillon: r.texte, sale: false };
+  } catch (e) { if (S.open?.id === id) S.open.prep = { erreur: e.message }; }
+  renderDrawer();
+}
+
+async function ecrirePrep(texte, avant, msg, undoable = true) {
+  const o = S.open; if (!o || S.busy) return;
+  const id = o.id;
+  S.busy = true; renderDrawer();
+  try {
+    const r = await journalApi.ecrirePreparation(id, texte, avant);
+    if (S.open?.id === id) { S.open.prep = { ...S.open.prep, texte: r.texte, brouillon: r.texte, sale: false, modifiable: true, raison: null }; S.open.contenu = null; lireContenu(id, true); }
+    if (undoable && r.avant !== r.texte) toastUndo(msg, () => ecrirePrepAilleurs(id, r.avant, r.texte));
+    else toast(msg);
+  } catch (e) {
+    toast(e.message, "err");
+    if (e.status === 409 && S.open?.id === id) { S.open.prep = { ...S.open.prep, sale: false }; lirePrep(id); }
+  } finally { S.busy = false; renderDrawer(); }
+}
+/** Annuler : l'ancien texte revient, que la fiche soit encore ouverte ou non. */
+function ecrirePrepAilleurs(id, texte, avant) {
+  if (S.open?.id === id) return ecrirePrep(texte, avant, "Préparation remise comme avant.", false);
+  journalApi.ecrirePreparation(id, texte, avant).then(() => toast("Préparation remise comme avant."), (e) => toast(e.message, "err"));
 }
 
 /** Initiatives (base Thèmes, lue dans Notion), chargées à l'ouverture de l'onglet Projet et initiative. */
@@ -211,6 +260,8 @@ function renderDrawer() {
   const cur = o.sec;
   if (cur === "liens") lireInitiatives();
   const body = { synthese: () => synthese(o, e, pj, pi, acts, when), cr: () => compteRendu(o, e), actions: () => actions(o, e, acts), liens: () => liens(o, e, pj, pi) }[cur]();
+  // Texte de préparation en cours de frappe : le curseur reste à sa place quand la fiche se redessine.
+  const ae = document.activeElement, garde = ae?.id === "jprep-x" ? [ae.selectionStart, ae.selectionEnd, ae.scrollTop] : null;
   drawerHost.innerHTML = `
     <div class="dh"><div class="dact">
       <button class="btn sm pri" data-jact="action">${ic("todo", "ic-sm")}Action</button></div>
@@ -227,6 +278,8 @@ function renderDrawer() {
     ${ficheTabs([["synthese", SECS.synthese], ["cr", SECS.cr], ["actions", SECS.actions, acts.length], ["liens", SECS.liens]], cur, "data-jsec")}
     <section class="cbody" aria-label="${esc(SECS[cur])}"><h2 class="ch">${esc(SECS[cur])}</h2>${body}</section>
     <p class="small muted" style="margin-top:14px">${syncSpan(o.synchro, true)}.</p>`;
+  const x = garde && $("#jprep-x", drawerHost);
+  if (x && !x.disabled) { x.focus(); try { x.setSelectionRange(garde[0], garde[1]); } catch { /* */ } x.scrollTop = garde[2]; }
 }
 
 const contactChips = (e, ids = e.contacts) => ids.length ? `<div class="chips">${ids.map((id) => `<a class="chip" href="#/contacts/${id}">${ic("users", "ic-sm")}${esc(e.contactsNoms[id] || "Contact")}</a>`).join("")}</div>` : `<p class="small muted">Aucun contact lié.</p>`;
@@ -255,8 +308,42 @@ const suggestions = (e) => (e.suggestions || []).map((x) => `<div class="banner 
 
 const crHTML = (o, e) => contenuHTML(o.contenu, { entree: o.id, url: e.url, erreur: o.cErr });
 
+// Zone « Préparation » d'une carte Prépa (04/12/2026). Modifiable tant que la synchro Plaud ne l'a pas complétée
+// (enregistrement explicite, Annuler remet le texte d'avant), lecture seule ensuite.
+function zonePrep(o, e) {
+  const p = o.prep;
+  if (!p) return `<h3 class="sh">Préparation</h3><p class="empty">Lecture de la préparation…</p>`;
+  if (p.erreur) return `<h3 class="sh">Préparation</h3><div class="banner">${ic("alert", "ic-sm")}<span>${esc(p.erreur)}</span></div>`;
+  if (!p.modifiable) return `<h3 class="sh">Préparation</h3><p class="small muted">${esc(p.raison || "")}</p>${crHTML(o, e)}`;
+  return `<div class="prep-zone"><h3 class="sh jprep-h">Préparation <span class="chip prepa">Prépa</span></h3>
+    <p class="small muted">La réunion n'a pas encore eu lieu. Après la réunion, la synchro Plaud de la nuit complète cette carte avec le compte rendu.</p>
+    <label class="sr" for="jprep-x">Texte de préparation</label><textarea id="jprep-x" data-jprep rows="12" spellcheck="true" ${S.busy ? "disabled" : ""}>${esc(p.brouillon ?? p.texte)}</textarea>
+    <div class="mfoot"><button class="btn sm pri" data-jact="prep-save" ${S.busy || !p.sale ? "disabled" : ""}>${S.busy ? "Enregistrement…" : "Enregistrer"}</button>
+      <button class="btn sm" data-jact="prep-reset" ${S.busy || !p.sale ? "disabled" : ""}>Revenir au texte enregistré</button></div></div>`;
+}
+
+const SEC_TENUE = [["préparation", "Préparation"], ["compte rendu plaud", "Compte rendu Plaud"], ["bilan de la préparation", "Bilan de la préparation"]];
+const titreDe = (b) => (b.r || []).map((x) => x.x).join("").toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+/** Carte complétée : Préparation, Compte rendu Plaud et Bilan (s'il existe), dans cet ordre, tirés du corps. */
+function sectionsTenue(o, e) {
+  const c = o.contenu;
+  if (!c?.blocs) return null;
+  // Le texte avant le premier titre connu est la préparation (le formulaire n'écrit pas de titre « Préparation »).
+  const marques = new Map(SEC_TENUE.map(([k]) => [k, k === "préparation" ? [] : null]));
+  let cur = "préparation";
+  for (const b of c.blocs) {
+    const t = b.t === "titre" ? titreDe(b) : null;
+    if (t && marques.has(t)) { cur = t; marques.set(t, []); continue; }
+    if (t === "journal de l'agent") { cur = null; continue; }
+    if (cur) marques.get(cur).push(b);
+  }
+  const parts = SEC_TENUE.filter(([k]) => marques.get(k)?.length).map(([k, lab]) => `<section class="prep-sec"><h3 class="sh">${esc(lab)}</h3><div class="${k === "préparation" ? "prep-ro" : ""}">${contenuHTML({ ...c, blocs: marques.get(k) }, { entree: o.id, url: e.url, erreur: null })}</div></section>`);
+  return parts.length ? parts.join("") : null;
+}
+
 function synthese(o, e, pj, pi, acts, when) {
-  return `<h3 class="sh">Compte rendu</h3>${crHTML(o, e)}
+  const tete = e.prepaNonTenue ? zonePrep(o, e) : e.prepa ? (sectionsTenue(o, e) ?? `<h3 class="sh">Compte rendu</h3>${crHTML(o, e)}`) : `<h3 class="sh">Compte rendu</h3>${crHTML(o, e)}`;
+  return `${tete}
     ${suggestions(e)}
     ${acts.length ? `<h3 class="sh">Actions issues <button class="lnk" data-jsec="actions">${acts.length}</button></h3><div class="list">${acts.slice(0, 4).map(taskRow).join("")}</div>` : ""}
     ${saFold(e.syntheseAgent)}`;
@@ -375,6 +462,9 @@ async function cocher(id) {
   finally { S.busy = false; renderDrawer(); }
 }
 
+// Préparation créée (web/js/preparation.js) : la liste du Journal se relit, « À venir » la montre.
+window.addEventListener("cockpit:preparation", () => { if (S.data) load(true); });
+
 export function bindJournalEvents(root) {
   root.addEventListener("click", (e) => {
     const f = e.target.closest("[data-jf]");
@@ -396,6 +486,8 @@ export function bindJournalDrawerEvents(root) {
     if (act === "action") { S.open.sec = "actions"; S.open.form = true; renderDrawer(); $("#ja-n", root)?.focus(); return; }
     if (act === "noform") { S.open.form = false; renderDrawer(); return; }
     if (act === "relire") { S.open.contenu = null; renderDrawer(); lireContenu(S.open.id, true); return; }
+    if (act === "prep-save" && S.open.prep?.sale) { ecrirePrep(S.open.prep.brouillon, S.open.prep.texte, "Préparation enregistrée dans Notion."); return; }
+    if (act === "prep-reset" && S.open.prep) { S.open.prep.brouillon = S.open.prep.texte; S.open.prep.sale = false; renderDrawer(); return; }
     const dn = e.target.closest("[data-jdone]");
     if (dn && !dn.disabled) { cocher(dn.dataset.jdone); return; }
     const sp = e.target.closest("[data-jrelpj]");
@@ -406,6 +498,14 @@ export function bindJournalDrawerEvents(root) {
     if (th && ownsDrawer("journal") && S.open) choisirInitiative(th.value);
   });
   bindContenu(root, () => { if (ownsDrawer("journal")) renderDrawer(); });
+  // Texte de préparation : gardé à la frappe, enregistré seulement sur « Enregistrer ».
+  root.addEventListener("input", (e) => {
+    const x = e.target.closest?.("[data-jprep]");
+    if (!x || !ownsDrawer("journal") || !S.open?.prep) return;
+    const p = S.open.prep;
+    p.brouillon = x.value; p.sale = x.value !== p.texte;
+    root.querySelectorAll("[data-jact='prep-save'], [data-jact='prep-reset']").forEach((b) => { b.disabled = S.busy || !p.sale; });
+  });
   root.addEventListener("submit", async (e) => {
     const form = e.target.closest?.("[data-jform='action']");
     if (!form || !ownsDrawer("journal") || !S.open) return;

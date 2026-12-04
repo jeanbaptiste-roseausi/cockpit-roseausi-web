@@ -1,5 +1,6 @@
 // Vue « Contacts » : liste des contacts actifs et fiche modifiable.
 // Chaque vue du cockpit expose la même interface : { id, label, icon, render(), open(id) }.
+import { boutonPreparer } from "./preparation.js";
 import { croixAnnuler } from "./annuler.js";
 import { contactsApi, todoApi, projetsIndex, pistesApi, reseauApi, googleApi } from "./api.js";
 import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, parcChip, taSpan, syncOf, syncSpan, staleBanner, natureChip, setNoteSaver , swapHTML, toastUndo, fmtIcon, initials } from "./ui.js";
@@ -238,6 +239,8 @@ function renderDrawer() {
     isPerson(c) ? `<button class="btn sm" data-csec="liens">${ic("link", "ic-sm")}Mise en lien</button>` : "",
     `<a class="btn sm" href="#/pistes/new/contact/${o.id}">${ic("target", "ic-sm")}Piste</a>`,
     `<a class="btn sm" href="#/todo/new/${o.id}">${ic("todo", "ic-sm")}Action</a>`,
+    // Préparer une réunion (04/12/2026) : le contact, et son projet en cours s'il n'en a qu'un.
+    boutonPreparer({ contacts: [o.id], contact: o.id }),
   ].join("");
   const sub = [subOf(c), c.type !== "Personne" ? c.segmentation : null].filter(Boolean).join(" · ");
   const body = {

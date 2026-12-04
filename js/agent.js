@@ -232,6 +232,7 @@ function actionHTML(a) {
     quoi = `<b>${esc(a.propriete)}</b> de ${lien(a)}${rel ? ` : liens modifiés (${val(a.ancienne)} → ${val(a.nouvelle)})` : diff(a)}`;
   } else if (a.genre === "creer_tache") quoi = `Tâche créée : ${lien(a)}`;
   else if (a.genre === "creer_contact") quoi = `Contact créé : ${lien(a)}`;
+  else if (a.genre === "creer_preparation") quoi = `Préparation créée au Journal : ${lien(a)}${a.nouvelle?.dateEvent ? `, ${esc(new Date(a.nouvelle.dateEvent).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h "))}` : ""}`;
   else if (a.genre === "corps") {
     const n = a.nouvelle || {};
     // Page Contexte (30/11/2026) : avant et après en entier (une ligne d'engagement dépasse souvent 80 signes).
@@ -251,7 +252,7 @@ function actionHTML(a) {
   const livrable = a.genre === "corps" && a.statut === "faite" && n0.op === "ajouter" && /livrables/i.test(a.propriete || "") && Array.isArray(n0.blocs) && n0.blocs.length
     && LIVRABLE.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, "")) && !/^\s*mail\b/i.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, ""));
   const modif = livrable ? `<button class="btn sm ghost" data-livrable-modifier="${esc(n0.page || a.cible_id)}" data-blocs="${esc(n0.blocs.join(","))}">${ic("pen", "ic-sm")}Modifier</button>` : "";
-  const btn = a.statut === "faite" && (["modifier", "creer_tache", "creer_contact", "relier", "corps"].includes(a.genre) || (a.genre === "ajouter_contexte" && n0.op === "ajouter"))
+  const btn = a.statut === "faite" && (["modifier", "creer_tache", "creer_contact", "creer_preparation", "relier", "corps"].includes(a.genre) || (a.genre === "ajouter_contexte" && n0.op === "ajouter"))
     ? `${modif}<button class="btn sm" data-ag-annuler="${a.id}" data-genre="${a.genre}">${ic("reset", "ic-sm")}Annuler</button>`
     : a.statut === "proposee" ? `<button class="btn sm pri" data-ag-appliquer="${a.id}">${ic("check", "ic-sm")}Appliquer</button>`
     : a.statut === "annulee" ? `<span class="chip">Annulée</span>` : a.statut === "appliquee" ? `<span class="chip c-good">Appliquée</span>`
@@ -639,8 +640,8 @@ async function arreter() {
 
 async function geste(kind, id, genre) {
   const c = cible();
-  if (kind === "annuler" && (genre === "creer_tache" || genre === "creer_contact")
-    && !confirm(`Annuler cette création ? ${genre === "creer_tache" ? "La tâche" : "Le contact"} part dans la corbeille Notion (récupérable 30 jours).`)) return;
+  if (kind === "annuler" && (genre === "creer_tache" || genre === "creer_contact" || genre === "creer_preparation")
+    && !confirm(`Annuler cette création ? ${genre === "creer_tache" ? "La tâche" : genre === "creer_preparation" ? "La préparation" : "Le contact"} part dans la corbeille Notion (récupérable 30 jours).`)) return;
   const s = st(c.key);
   try {
     const r = kind === "annuler" ? await agentApi.annuler(id) : await agentApi.appliquer(id);
