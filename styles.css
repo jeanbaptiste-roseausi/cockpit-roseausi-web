@@ -752,6 +752,9 @@ a.arow:hover .an { color: var(--teal-strong); }
 .seg a { border-radius: var(--r-chip); padding: 6px 13px; font-weight: 700; font-size: 13px; color: var(--ink-muted); white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
 .seg a:hover { color: var(--ink); background: var(--teal-50); }
 .seg.vmodes button { display: inline-flex; align-items: center; gap: 5px; }
+/* Lien discret vers le Parcours réseau, dans Pistes (refonte Pistes, lot 4, 04/12/2026). */
+.vm-pistes { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--ink-muted); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.vm-pistes:hover { color: var(--ink); }
 .parc-sum .alert, .parc-sum .alert b { color: var(--alert); }
 .parc-sum .seg { margin-left: auto; }
 .pfrise { display: flex; margin: 4px 0 8px; }

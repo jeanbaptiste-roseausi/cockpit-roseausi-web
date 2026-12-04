@@ -1,15 +1,17 @@
 // Point d'entrée : connexion, navigation par adresse, fiche plein écran, recherche globale.
 // Adresses : #/contacts, #/contacts/<id>, #/todo, #/todo/<id>, #/todo/new, #/todo/new/<id du contact>,
 // #/contacts/new, #/contacts/new/piste/<id de la piste> (création d'un contact, 26/11/2026),
-// #/todo/new/projet/<id du projet>, #/todo/new/piste/<id de la piste> (lot 2, suite), #/projets, #/projets/<id>, #/pistes, #/pistes/<id> (lot 2), #/reseau (lot 2),
+// #/todo/new/projet/<id du projet>, #/todo/new/piste/<id de la piste> (lot 2, suite), #/projets, #/projets/<id>, #/pistes, #/pistes/<id> (lot 2), #/reseau/carte (Mises en lien),
 // #/journee (accueil), #/ensemble, #/journal, #/journal/<id> (lot 5a), #/a-traiter, #/reglages (lot 5b ; retour de Google
 // en ?google=<issue>#/reglages).
+// Refonte Pistes, lot 4 (04/12/2026) : #/reseau sans mode, ou en mode Parcours (#/reseau/parcours), ouvre #/pistes
+// en Lignes avec le filtre d'origine Réseau ; #/reseau/carte ouvre les Mises en lien ; #/reseau/<id> la fiche contact.
 import { onAuth, sendMagicLink, signOut, isAllowed, currentSession, consumeUrlTokens, connexionParLien } from "./session.js";
 import { enAppli, formulaireLien } from "./appli.js";
 import { contactsView, bindContactEvents, bindDrawerEvents, bindNewContactEvents } from "./contacts.js";
 import { todoView, bindTodoEvents, bindTodoDrawerEvents } from "./todo.js";
 import { projetsView, bindProjetsEvents, bindProjetsDrawerEvents } from "./projets.js";
-import { pistesView, bindPistesEvents, bindPistesDrawerEvents } from "./pistes.js";
+import { pistesView, bindPistesEvents, bindPistesDrawerEvents, pistesLignes } from "./pistes.js";
 import { reseauView, bindReseauEvents } from "./reseau.js";
 import { journeeView, ensembleView, bindJourneeEvents } from "./journee.js";
 import { journalView, bindJournalEvents, bindJournalDrawerEvents } from "./journal.js";
@@ -23,12 +25,19 @@ import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from
 
 // Vues disponibles. Menu aligné sur l'artefact « Pilotage RoseauSI », version 1795691780-62c5
 // (poc/pilotage-2026-11-26.html) : Ma journée, Vue d'ensemble, Pistes, Contacts, Journal, Projets, Actions.
-// L'artefact n'a plus d'entrée Réseau ni Mails (son entrée Contacts regroupe contacts et réseau) : ici Réseau
-// reste une vue à part, juste après Contacts.
+// L'artefact n'a plus d'entrée Réseau ni Mails (son entrée Contacts regroupe contacts et réseau). Depuis la refonte
+// Pistes, lot 4 (04/12/2026), le cockpit non plus : le Parcours réseau vit dans Pistes (mode Lignes), et la vue
+// Réseau, réduite aux Mises en lien, s'ouvre depuis la barre d'affichage de Contacts (ROUTES, hors du menu).
 // Lot 5b : À traiter (file unique, mails sans réponse compris, pas encore maquettée dans l'artefact) après Ma
 // journée, et Réglages (liaison Google) en dernier. L'entrée grisée « Mails » est retirée : les mails sont dans
 // À traiter, Ma journée, le Journal et la fiche Contact.
-const VIEWS = [journeeView, aTraiterView, ensembleView, pistesView, contactsView, reseauView, journalView, projetsView, todoView, reglagesView];
+const VIEWS = [journeeView, aTraiterView, ensembleView, pistesView, contactsView, journalView, projetsView, todoView, reglagesView];
+/** Vues atteignables par l'adresse : celles du menu, plus les Mises en lien. */
+const ROUTES = [...VIEWS, reseauView];
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+/** Parcours réseau, dans Pistes : mode Lignes, filtre d'origine Réseau. */
+// L'adresse change d'abord (synchrone) : l'écran Pistes déjà affiché se redessine alors tout de suite.
+function parcoursDansPistes() { location.replace("#/pistes"); pistesLignes("reseau"); }
 // Téléphone : quatre onglets en bas (maquette, MOB_TABS) et « Plus » pour les autres vues. Depuis le 28/11/2026,
 // ordre et onglets réglables dans Réglages (menu.js) ; MOB_TABS et l'ordre de VIEWS restent le choix par défaut.
 const MOB_TABS = ["journee", "todo", "pistes", "contacts"];
@@ -145,12 +154,17 @@ function loginScreen(msg = "", sent = false) {
 }
 
 // Fil d'Ariane des fiches (ariane.js, 03/12/2026) : il remplace la pile ficheStack et le bouton Retour de l'en-tête.
-configurerAriane({ libelle: (id) => VIEWS.find((x) => x.id === id)?.label ?? id, fermer: () => closeDrawer() });
+configurerAriane({ libelle: (id) => ROUTES.find((x) => x.id === id)?.label ?? id, fermer: () => closeDrawer() });
 
 function route() {
   if (!session) return;
-  const [, view = "journee", id, extra, extra2] = (location.hash || "#/journee").split("/");
-  const v = VIEWS.find((x) => x.id === view) ?? VIEWS[0];
+  let [, view = "journee", id, extra, extra2] = (location.hash || "#/journee").split("/");
+  // Anciennes adresses de la vue Réseau (lot 4) : seul le mode Mises en lien (« carte ») y reste.
+  if (view === "reseau") {
+    if (id === "carte") id = undefined;
+    else if (!id || !UUID.test(id)) { parcoursDansPistes(); return; }
+  }
+  const v = ROUTES.find((x) => x.id === view) ?? VIEWS[0];
   // Écran affiché avant cette adresse : départ du fil si une première fiche s'ouvre.
   const ecran = $("#drawer").classList.contains("on") ? null : current?.id;
   // Le fil d'abord : une fiche ou un écran qui échoue à s'afficher ne le laisse pas en retard sur l'adresse.
@@ -200,7 +214,10 @@ function closeDrawer(updateHash = true) {
   document.body.classList.remove("dr-open");
   $("#drawer").classList.remove("on");
   current?.close?.();
-  if (updateHash && location.hash.split("/").length > 2) location.hash = `#/${vueDepart() ?? current.id}`;
+  if (updateHash && location.hash.split("/").length > 2 && location.hash !== "#/reseau/carte") {
+    const dep = vueDepart() ?? current.id;
+    location.hash = `#/${dep === "reseau" ? "reseau/carte" : dep}`;
+  }
 }
 
 async function applySession(s) {
@@ -236,6 +253,9 @@ setInterval(() => tickSync(), 30_000);
 
 // Événements globaux
 document.addEventListener("click", (e) => {
+  // Lien « Parcours réseau, dans Pistes » (barre d'affichage de Contacts et des Mises en lien, lot 4).
+  const po = e.target.closest("[data-pistes-orig]");
+  if (po) { e.preventDefault(); location.hash = "#/pistes"; pistesLignes(po.dataset.pistesOrig); return; }
   const nav = e.target.closest("[data-nav]");
   if (nav) { $("#morelist")?.setAttribute("hidden", ""); location.hash = `#/${nav.dataset.nav}`; return; }
   if (e.target.closest("[data-act='more']")) { const m = $("#morelist"); m.hidden = !m.hidden; e.target.closest("[data-act='more']").setAttribute("aria-expanded", String(!m.hidden)); return; }

@@ -40,9 +40,8 @@ const SUGG = {
   echange: ["Résume cet échange en cinq lignes", "Quelles actions en découlent pour moi ?", "Qu'est-ce qui a été décidé ?"],
   journee: ["Qu'est-ce qui est le plus urgent aujourd'hui ?", "Décale à lundi mes tâches de vendredi"],
   ensemble: ["Résume la semaine en trois points", "Quels projets demandent mon attention ?"],
-  pistes: ["Quelles pistes actives n'ont aucune action ?", "Crée une relance pour chaque piste sans action"],
+  pistes: ["Quelles pistes actives n'ont aucune action ?", "Qui dois-je relancer dans le parcours réseau ?"],
   contacts: ["Qui dois-je recontacter ce mois-ci ?", "Quels contacts n'ont pas de prochaine action ?"],
-  reseau: ["Qui dois-je recontacter ce mois-ci ?", "Quelles mises en lien sont en attente ?"],
   journal: ["Quels échanges n'ont pas encore de suites ?", "Résume les échanges de la semaine"],
   projets: ["Quels projets sont en difficulté et pourquoi ?", "Quels jalons arrivent dans les quinze jours ?"],
   todo: ["Qu'est-ce qui est en retard ?", "Décale à lundi mes tâches de vendredi"],
@@ -78,15 +77,19 @@ const DECOCHE = new Map(); // geste groupé → lignes décochées
 const drawerOuvert = () => document.body.classList.contains("dr-open") && $("#drawer")?.classList.contains("on");
 
 const TYPE_FICHE = { contacts: "contact", todo: "tache", projets: "projet", pistes: "piste", journal: "echange" };
-const ECRANS = ["journee", "ensemble", "pistes", "contacts", "reseau", "journal", "projets", "todo"];
+const ECRANS = ["journee", "ensemble", "pistes", "contacts", "journal", "projets", "todo"];
+// Refonte Pistes, lot 4 (04/12/2026) : l'écran Réseau n'a plus de fil. Ses Mises en lien (#/reseau/carte) parlent dans
+// le fil de l'écran Contacts ; ses anciens messages ont rejoint le fil de l'écran Pistes (migration 20261204120000).
+const FIL_DE = { reseau: "contacts" };
 
 /** Fil à afficher : celui de la fiche ouverte (contact, tâche, projet, piste, échange), sinon celui de l'écran. */
 function cible() {
   const [, v = "journee", id] = (location.hash || "").split("/");
   const fiche = drawerOuvert() && id && id !== "new" && ID.test(id) && BASE[v] ? { base: BASE[v], id } : null;
   if (fiche && TYPE_FICHE[v]) return { type: TYPE_FICHE[v], id, key: id.replace(/-/g, "").toLowerCase(), fiche };
-  const view = ECRANS.includes(v) ? v : "journee";
-  return { type: "ecran", key: `ecran:${view}`, view, fiche: null };
+  const w = FIL_DE[v] ?? v;
+  const view = ECRANS.includes(w) ? w : "journee";
+  return { type: "ecran", key: `ecran:${view}`, view, route: v, fiche: null };
 }
 
 /** Fiche ouverte sur ordinateur, avec son agent : le bouton Agent de la fiche le masque ou l'affiche. */
@@ -117,6 +120,16 @@ function ecranCourant(c) {
     vus.add(k); elements.push({ base, id });
   };
   if (c.fiche) add(c.fiche.base, c.fiche.id);
+  // Écran Pistes en Lignes (lot 4) : personnes du parcours réseau (data-rzrow) et pistes (data-plpiste), prises en
+  // alternance dans l'ordre affiché, pour que les deux sortes arrivent à l'agent même quand la liste est longue.
+  if (root && !c.fiche && c.view === "pistes") {
+    const vis = (sel, d) => [...root.querySelectorAll(sel)].filter((el) => el.getClientRects().length).map((el) => el.dataset[d]);
+    const pers = vis("[data-rzrow]", "rzrow"), pis = vis("[data-plpiste]", "plpiste");
+    for (let i = 0; i < Math.max(pers.length, pis.length) && elements.length < 80; i++) {
+      add("contacts", pers[i]);
+      if (elements.length < 80) add("pistes", pis[i]);
+    }
+  }
   if (root) {
     for (const el of root.querySelectorAll('a[href^="#/"], [data-jck], [data-jech], [data-drag], [data-pidrag], [data-contact], [data-rzrow], [data-id]')) {
       if (elements.length >= 80) break;
@@ -126,7 +139,7 @@ function ecranCourant(c) {
       else if (el.dataset.jck || el.dataset.jech || el.dataset.drag) add("todo", el.dataset.jck || el.dataset.jech || el.dataset.drag);
       else if (el.dataset.pidrag) add("pistes", el.dataset.pidrag);
       else if (el.dataset.contact || el.dataset.rzrow) add("contacts", el.dataset.contact || el.dataset.rzrow);
-      else if (el.dataset.id && c.view === "reseau") add("contacts", el.dataset.id);
+      else if (el.dataset.id && c.route === "reseau") add("contacts", el.dataset.id);
     }
   }
   const filtres = [], fv = new Set();

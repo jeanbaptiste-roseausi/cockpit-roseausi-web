@@ -48,6 +48,16 @@ export const pistesView = {
   reload: () => Promise.all([load(), chargerReseau(true)]),
 };
 
+/**
+ * Mode Lignes filtré sur une origine (refonte Pistes, lot 4, 04/12/2026) : lien « Parcours réseau, dans Pistes » et
+ * anciennes adresses #/reseau. Les autres filtres des lignes repartent à zéro. Écran déjà affiché : redessiné.
+ */
+export function pistesLignes(orig = "") {
+  S.f.mode = "lignes";
+  Object.assign(S.lf, { q: "", orig, prio: "", st: "", tag: null, toutes: false, plan: null });
+  if (host && document.body.contains(host)) render();
+}
+
 /** Relit les pistes (après un geste fait ailleurs : contact créé et rattaché, tâche créée). */
 export const refreshPistes = () => { if (S.items) load(true); };
 /** Section à ouvrir à la prochaine ouverture de cette fiche (retour après « Créer et rattacher »). */

@@ -13,7 +13,9 @@ import { modeDemande, modesSeg } from "./modes.js";
 const S = {
   items: null, parcours: [], couleurs: {}, moi: null, parcoursDefaut: null, clientsLus: true,
   loading: false, error: null, synchro: null,
-  f: { mode: "parcours", q: "", pst: "", pall: false, pview: "lignes", psort: "", orgs: true, reseaux: true, tous: false },
+  // Refonte Pistes, lot 4 (04/12/2026) : la vue Réseau ne montre plus que les Mises en lien (mode « carte »). Le
+  // code du mode Parcours reste ici (parcGo, formBox… servent à l'écran Pistes), il n'est plus atteignable.
+  f: { mode: "carte", q: "", pst: "", pall: false, pview: "lignes", psort: "", orgs: true, reseaux: true, tous: false },
   form: null, busy: new Set(), sel: null,
 };
 let host = null;
@@ -28,11 +30,12 @@ export const chargerReseau = (silent = false) => load(silent);
 
 export const reseauView = {
   id: "reseau",
-  label: "Réseau",
+  label: "Mises en lien",
   icon: "net",
   async mount(container) {
     host = container; ailleurs = null;
-    if (modeDemande.reseau) { S.f.mode = modeDemande.reseau; modeDemande.reseau = null; S.sel = null; }
+    if (modeDemande.reseau) { modeDemande.reseau = null; S.sel = null; }
+    S.f.mode = "carte";
     render();
     if (!S.items) await load();
   },
