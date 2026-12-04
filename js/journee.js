@@ -11,7 +11,7 @@ import { croixAnnuler } from "./annuler.js";
 import { chargerSante, ligneSanteJournee, suivreSante } from "./sante.js";
 import { gread, gstate, gsrc, rdvRow, filRow, jourLabel } from "./google.js";
 import { boutonRdv, chargerPrepas, suivrePrepas } from "./preparation.js";
-import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip } from "./ui.js";
+import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip, etatChip } from "./ui.js";
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -158,9 +158,14 @@ function sideList(b, c) {
     const busy = J.busy.has(r.tache ? r.tache.id : l.id);
     const ck = c.cochable ? `<button class="chk ${r.faite ? "done" : ""}" ${r.tache ? `data-bsk="${r.tache.id}" data-to="${r.faite ? "A faire" : "Terminé"}"` : `data-blck="${l.id}" data-on="${r.faite ? "" : "1"}"`} ${busy ? "disabled" : ""} aria-label="${r.faite ? "Rouvrir" : "Marquer comme " + word.toLowerCase()}">${r.faite ? ic("check", "ic-sm") : ""}</button>` : "";
     const ouvre = !r.tache && J.ligne === l.id;
-    const body = `${r.faite ? `<span class="dbadge ${r.tache && r.tache.etat === "Annulé" ? "annule" : ""}">${ic("check", "ic-sm")}${word}${!r.tache && r.coche_le ? " le " + esc(hmShort(r.coche_le)) : ""}</span>` : ""}<div class="dlt">${segsHTML(l.r, b.fiches)}</div>`;
+    // Ligne transformée en tâche, tâche ouverte : nom, état et échéance de la tâche, puis le texte de la ligne.
+    const t = r.tache, avecTache = r.tacheCreee && t && !r.faite;
+    const ech = avecTache ? (t.echeance ? `<span class="due ${t.echeance < b.date ? "late" : t.echeance === b.date ? "today" : ""}">${t.echeance < b.date ? "En retard, " : ""}${t.echeance === b.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span>` : `<span class="small muted">Sans échéance</span>`) : "";
+    const body = avecTache
+      ? `<div class="dltt"><span class="ttl">${esc(t.nom)}</span></div><div class="chips dlchips"><span class="dbadge">${ic("todo", "ic-sm")}Tâche</span>${etatChip(t.etat, true)}${prioChip(t)}${ech}</div><div class="dlt dlsous">${segsHTML(l.r, b.fiches)}</div>`
+      : `${r.faite ? `<span class="dbadge ${t && t.etat === "Annulé" ? "annule" : ""}">${ic("check", "ic-sm")}${word}${!t && r.coche_le ? " le " + esc(hmShort(r.coche_le)) : ""}</span>` : ""}<div class="dlt">${segsHTML(l.r, b.fiches)}</div>`;
     const x = r.tache && !r.faite ? croixAnnuler(r.tache) : "";
-    return `<div class="dli ${r.faite ? "done" : ""} ${c.cochable ? "ckable" : ""} ${x ? "hasx" : ""}">${ck}<div class="dlb-w">${r.tache ? `<a class="dlb" href="#/todo/${r.tache.id}">${body}</a>` : `<div class="dlb" data-blopen="${l.id}" tabindex="0" role="button" aria-expanded="${ouvre}">${body}</div>`}
+    return `<div class="dli ${r.faite ? "done" : ""} ${avecTache ? "atache" : ""} ${c.cochable ? "ckable" : ""} ${x ? "hasx" : ""}">${ck}<div class="dlb-w">${r.tache ? `<a class="dlb" href="#/todo/${r.tache.id}">${body}</a>` : `<div class="dlb" data-blopen="${l.id}" tabindex="0" role="button" aria-expanded="${ouvre}">${body}</div>`}
       ${ouvre ? lignePanel(b, l, c.titre, { cochee: r.faite, coche_le: r.coche_le, commentaire_le: r.commentaire_le }) : ""}</div>${x}</div>`;
   };
   const cnt = c.cochable ? (left ? `${left} restant${left > 1 ? "s" : ""} sur ${c.lignes.length}` : "Tout est traité") : c.lignes.length;
@@ -178,7 +183,7 @@ function briefParts(b) {
   const main = `<section class="card"><div class="card-h"><h2>À faire, dans l'ordre</h2><span class="small muted">par bloc, puis échéance et durée</span></div>
     ${lanes.map((l) => `<h3 class="lane">${LANES.indexOf(l.couloir) + 1}. ${esc(l.couloir)} <small>${n(l).length} · ${fmtMin(n(l).reduce((s, o) => s + o.it.duree, 0))}</small></h3><div class="list">${l.items.map((o) => briefRow(b, o.it, o.k)).join("")}</div>`).join("")}
     ${!items.length ? `<p class="empty">Le brief ne liste rien à faire aujourd'hui.</p>` : ""}
-    <details class="more"><summary>Règles</summary><p class="small muted">${esc(b.regles.couloirs)} ${esc(b.regles.replan)} ${esc(b.regles.horsBrief)} ${esc(b.regles.lignes)}</p></details></section>`;
+    <details class="more"><summary>Règles</summary><p class="small muted">${esc(b.regles.couloirs)} ${esc(b.regles.replan)} ${esc(b.regles.horsBrief)} ${esc(b.regles.lignes)} ${esc(b.regles.cote || "")}</p></details></section>`;
   return { main, side: b.cote.map((c) => sideList(b, c)).join("") };
 }
 
