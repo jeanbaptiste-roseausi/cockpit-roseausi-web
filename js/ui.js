@@ -41,20 +41,55 @@ export function toast(msg, kind = "") {
 }
 
 /**
- * Message de confirmation avec « Annuler » pendant 6 secondes (artefact, toast(msg, undo)), ou `ms`.
- * undo() refait le geste inverse dans Notion ; le message disparaît dès le clic.
+ * Message avec un bouton d'action (Annuler, Ouvrir…) pendant `ms` millisecondes ; le message disparaît dès le clic.
  */
-export function toastUndo(msg, undo, ms = 6000) {
+export function toastAction(msg, label, fn, ms = 6000, kind = "") {
   const t = $("#toast");
   t.textContent = msg;
   const b = document.createElement("button");
-  b.type = "button"; b.textContent = "Annuler";
-  b.onclick = () => { clearTimeout(toastT); t.className = ""; undo(); };
+  b.type = "button"; b.textContent = label;
+  b.onclick = () => { clearTimeout(toastT); t.className = ""; fn(); };
   t.append(b);
-  t.className = "on undo";
+  t.className = "on undo" + (kind ? " " + kind : "");
   clearTimeout(toastT);
   toastT = setTimeout(() => { t.className = ""; }, ms);
 }
+
+/**
+ * Message de confirmation avec « Annuler » pendant 6 secondes (artefact, toast(msg, undo)), ou `ms`.
+ * undo() refait le geste inverse dans Notion ; le message disparaît dès le clic.
+ */
+export const toastUndo = (msg, undo, ms = 6000) => toastAction(msg, "Annuler", undo, ms);
+
+/** Ouvre une adresse dans un nouvel onglet, sans lui laisser la main sur le cockpit. Rend false si le navigateur l'a bloqué. */
+export function ouvrirOnglet(url) {
+  const w = window.open(url, "_blank");
+  if (w) { try { w.opener = null; } catch { /* autre origine */ } }
+  return !!w;
+}
+
+/**
+ * Copie un lien dans le presse-papiers et le dit, avec « Ouvrir » pour l'ouvrir dans un nouvel onglet.
+ * Si la copie est refusée, le lien s'ouvre comme avant et un message le dit.
+ */
+export function copierLien(url, { copie = "Lien copié", echec = "Copie impossible, le lien s'ouvre dans un nouvel onglet" } = {}) {
+  const ouvrir = () => ouvrirOnglet(url);
+  const rate = () => {
+    if (ouvrir()) toast(echec, "err");
+    else toastAction("Copie impossible", "Ouvrir", ouvrir, 8000, "err");
+  };
+  if (!navigator.clipboard?.writeText) return rate();
+  navigator.clipboard.writeText(url).then(() => toastAction(copie, "Ouvrir", ouvrir), rate);
+}
+
+// Bouton Notion de la fiche (04/12/2026). Un clic copie le lien de la page Notion (pour Notion ou un chat).
+// Cmd ou Ctrl clic, Maj clic et clic du milieu gardent l'ouverture du lien par le navigateur (href en place).
+$("#dr-notion")?.addEventListener("click", (e) => {
+  const a = e.currentTarget;
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !a.href) return;
+  e.preventDefault();
+  copierLien(a.href, { copie: "Lien Notion copié", echec: "Copie impossible, la page Notion s'ouvre dans un nouvel onglet" });
+});
 
 // Le tiroir de fiche est partagé entre les vues : seule la vue qui l'a ouvert en dernier
 // a le droit de le redessiner (évite qu'une réponse tardive écrase une autre fiche).

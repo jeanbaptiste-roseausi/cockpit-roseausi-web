@@ -857,6 +857,7 @@ a.arow:hover .an { color: var(--teal-strong); }
 @media (pointer: coarse) { .tok-x { width: 32px; height: 32px; } .tok-l { padding-top: 7px; padding-bottom: 7px; } .tok-l .ext { display: none; } }
 #toast.undo { pointer-events: auto; display: flex; align-items: center; gap: 14px; width: max-content; }
 #toast.undo button { appearance: none; border: 0; background: transparent; color: var(--on-teal); font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 4px 2px; }
+#toast.undo.err button { color: var(--on-alert); }
 .tok-x:disabled { opacity: .45; cursor: default; }
 /* ---------------- Lot 3 bis : correctif téléphone, panneau Agent global, gestes groupés ---------------- */
 /* Défaut du 26/11 (téléphone) : la fiche fixe était elle-même défilable (overflow: hidden reste défilable par
