@@ -142,9 +142,10 @@ export function parcGo(c) {
   return `<div class="pgo">${main}<details class="pmenu" data-rzmenu="${c.id}"><summary aria-label="Changer l'étape de ${esc(c.nom.trim())}" title="Autre étape">⋯</summary><div class="pm-pop">${grp("Étapes", P_ACT)}${grp("Sorties réussies", P_WIN)}${grp("Sorties", [...P_OUT, "Contact"])}</div></details></div>`;
 }
 
-function parcCard(c) {
+/** Carte d'une personne (kanban du parcours ; Tableau de l'écran Pistes, où `drag` la rend glissable d'une étape à l'autre). */
+export function parcCard(c, drag = false) {
   const by = byOf(c), to = toOf(c), org = orgsOf(c).find(isOrg);
-  return `<div class="pcard rzcard"><a class="pc-main" href="#/contacts/${c.id}"><span class="pc-n">${esc(c.nom.trim())}</span>${org ? `<span class="pc-s">${esc(org.nom)}</span>` : c.position ? `<span class="pc-s">${esc(c.position)}</span>` : ""}
+  return `<div class="pcard rzcard" ${drag ? `draggable="true" data-rzdrag="${c.id}"` : ""}><a class="pc-main" href="#/contacts/${c.id}"><span class="pc-n">${esc(c.nom.trim())}</span>${org ? `<span class="pc-s">${esc(org.nom)}</span>` : c.position ? `<span class="pc-s">${esc(c.position)}</span>` : ""}
     ${by.length ? `<span class="pc-s">${ic("link", "ic-sm")}Par ${esc(by.map((b) => b.nom.trim()).join(", "))}</span>` : ""}
     ${c.prochaineAction || c.dateProchaineAction ? `<span class="pc-s ${late(c) ? "late" : ""}">${ic("todo", "ic-sm")}${esc(c.prochaineAction || "Prochaine action")}${c.dateProchaineAction ? ", " + esc(fd(c.dateProchaineAction)) : ""}</span>` : ""}
     ${to ? `<span class="pc-s">${ic("users", "ic-sm")}A recommandé ${to} contact${to > 1 ? "s" : ""}</span>` : ""}</a>
@@ -183,7 +184,7 @@ function parcours() {
   let body;
   if (kanban) {
     const cols = st ? [st] : f.pall ? PARC() : ACT;
-    body = `<div class="parc-board ${cols.length === 1 ? "one" : ""}">${cols.map((v) => `<section class="pcol"><h3><i class="dot" style="background:${pCol(v)}"></i>${esc(pLab(v))}<span class="cnt">${by[v].length}</span></h3>${by[v].map(parcCard).join("") || `<p class="empty">Personne à cette étape.</p>`}</section>`).join("")}</div>
+    body = `<div class="parc-board ${cols.length === 1 ? "one" : ""}">${cols.map((v) => `<section class="pcol"><h3><i class="dot" style="background:${pCol(v)}"></i>${esc(pLab(v))}<span class="cnt">${by[v].length}</span></h3>${by[v].map((c) => parcCard(c)).join("") || `<p class="empty">Personne à cette étape.</p>`}</section>`).join("")}</div>
     ${!st ? `<p class="small muted" style="margin-top:10px"><button class="lnk" data-rzf="pall:${f.pall ? "" : "1"}">${f.pall ? "Masquer" : "Afficher aussi"} les sorties</button></p>` : ""}`;
   } else {
     const keys = st ? [st] : ACT;
@@ -300,9 +301,9 @@ export function toastLien(r, recommandeur, recommande, apres = () => {}) {
   });
 }
 
-/** Change l'étape dans Notion ; « Annuler » pendant 6 secondes remet l'étape d'avant (artefact). */
+/** Change l'étape dans Notion ; « Annuler » pendant 6 secondes remet l'étape d'avant (artefact). Vrai si écrit. */
 export async function setParcours(id, v, undoable = true) {
-  const c = C(id); if (!c || c.parcours === v || S.busy.has(id)) return;
+  const c = C(id); if (!c || c.parcours === v || S.busy.has(id)) return false;
   const was = c.parcours;
   S.busy.add(id); render();
   try {
@@ -311,7 +312,8 @@ export async function setParcours(id, v, undoable = true) {
     const msg = `${c.nom.trim()}, ${pLab(v)}.`;
     if (undoable && was) toastUndo(msg + " Enregistré dans Notion.", () => setParcours(id, was, false).then(() => toast(`${c.nom.trim()} revient à ${pLab(was)}.`)));
     else if (undoable) toast(msg + " Enregistré dans Notion.");
-  } catch (e) { toast(e.message, "err"); }
+    return true;
+  } catch (e) { toast(e.message, "err"); return false; }
   finally { S.busy.delete(id); render(); }
 }
 

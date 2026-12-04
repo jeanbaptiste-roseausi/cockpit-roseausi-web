@@ -6,7 +6,7 @@
 // reseau.js). Les pistes viennent de GET /pistes et s'écrivent par la fonction pistes (update de pistes.js, passé
 // dans `ctx`). Cet affichage ne change aucun calcul de la fonction pistes (pondération, relances dues, Pilotage).
 import { esc, ic, nrm, fd, toast, toastUndo, initials } from "./ui.js";
-import { reseauEtat, parcGo, formBox, pLab, pCol, optOf, P_ACT, isPers, isOrg, orgsOf, byOf } from "./reseau.js";
+import { reseauEtat, parcGo, formBox, pLab, pCol, optOf, P_ACT, isPers, isOrg, orgsOf, byOf, setParcours } from "./reseau.js";
 
 const lab = (v) => (v == null ? "" : String(v).replace(/^[^\p{L}\p{N}]+/u, "").trim());
 const today = () => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
@@ -27,6 +27,73 @@ const ISSUE_LAB = { "Gagné": "Gagnée", "Perdu": "Perdue" };
 
 /** Une piste est en cours si son issue est En cours ou vide et son Status n'est pas Gagné. */
 export const pisteEnCours = (p) => ["En cours", ""].includes(lab(p.issue)) && lab(p.etape) !== "Gagné";
+
+// ---------------- Lien entre la personne et sa piste (lot 3, 04/12/2026) ----------------
+// Tout se calcule depuis GET /reseau (champs `pistes` et `recommandePar` des contacts) et GET /pistes (champ `contacts`).
+// Les deux relations sont les deux faces de la même relation Notion ; on prend leur union.
+
+const nid = (id) => String(id || "").replace(/-/g, "").toLowerCase();
+const gagnee = (p) => lab(p.issue) === "Gagné" || lab(p.etape) === "Gagné";
+
+/**
+ * Liens calculés : pistes de chaque personne, recommandeurs (« via ») de chaque piste, et ce que chaque recommandeur
+ * a apporté (pistes en cours et gagnées via lui). `pistes` : GET /pistes ; `contacts` : GET /reseau.
+ */
+export function liens(pistes, contacts) {
+  pistes = pistes || []; contacts = contacts || [];
+  const P = new Map(pistes.map((p) => [nid(p.id), p])), Cx = new Map(contacts.map((c) => [nid(c.id), c]));
+  const deC = new Map(); // personne -> Map(piste)
+  const add = (cid, p) => { const k = nid(cid); if (!deC.has(k)) deC.set(k, new Map()); deC.get(k).set(nid(p.id), p); };
+  for (const p of pistes) for (const cid of p.contacts || []) add(cid, p);
+  for (const c of contacts) for (const pid of c.pistes || []) { const p = P.get(nid(pid)); if (p) add(c.id, p); }
+  const contactsDe = new Map(); // piste -> [contacts]
+  for (const [cid, m] of deC) for (const k of m.keys()) { const c = Cx.get(cid); if (c) { if (!contactsDe.has(k)) contactsDe.set(k, []); contactsDe.get(k).push(c); } }
+  const viaCache = new Map();
+  const via = (p) => {
+    const k = nid(p.id); if (viaCache.has(k)) return viaCache.get(k);
+    const seen = new Map();
+    for (const c of contactsDe.get(k) || []) for (const r of byOf(c)) if (r.id && !seen.has(nid(r.id))) seen.set(nid(r.id), r);
+    const out = [...seen.values()]; viaCache.set(k, out); return out;
+  };
+  const apports = new Map(); // recommandeur -> { c, enCours: Set, gagnees: Set }
+  for (const p of pistes) {
+    const enC = pisteEnCours(p), win = gagnee(p);
+    if (!enC && !win) continue;
+    for (const r of via(p)) {
+      const k = nid(r.id); if (!apports.has(k)) apports.set(k, { c: r, enCours: new Set(), gagnees: new Set() });
+      apports.get(k)[enC ? "enCours" : "gagnees"].add(nid(p.id));
+    }
+  }
+  const pistesDe = (cid) => [...(deC.get(nid(cid))?.values() || [])];
+  return {
+    pistesDe, contact: (id) => Cx.get(nid(id)),
+    enCoursDe: (cid) => pistesDe(cid).filter(pisteEnCours),
+    aUnePiste: (c) => pistesDe(c.id).length > 0 || (c.pistes || []).length > 0,
+    via,
+    apportDe: (cid) => apports.get(nid(cid)) || { enCours: new Set(), gagnees: new Set() },
+    apports: () => [...apports.values()],
+  };
+}
+const liensDe = (ctx) => liens(ctx.S.items, reseauEtat().items);
+
+/** Personnes d'une étape du temps Réseau qui ont au moins une piste en cours : elles n'ont plus de ligne à elles. */
+export function doublons(ctx, L = liensDe(ctx)) {
+  const R = reseauEtat(), act = P_ACT.map(optOf).filter(Boolean);
+  if (!R.items || !ctx.S.items) return [];
+  return R.items.filter((c) => isPers(c) && act.includes(c.parcours) && L.enCoursDe(c.id).length);
+}
+
+/** Recommandeurs d'une piste (hors « moi, réseau perso »), pour la fiche piste. Vide tant que le réseau n'est pas lu. */
+export const viaDe = (ctx, p) => (reseauEtat().items ? liensDe(ctx).via(p) : []);
+
+const viaHTML = (rs) => rs.length ? `<span class="pr-s pl-via">via ${rs.map((r) => `<a href="#/contacts/${esc(r.id)}" title="Ouvrir la fiche de ${esc(r.nom.trim())}">${esc(r.nom.trim())}</a>`).join(", ")}</span>` : "";
+const pl = (n, s, p = s + "s") => `${n} ${n > 1 ? p : s}`;
+
+/** Ce qu'une personne en Relais a apporté : personnes recommandées, pistes en cours via elle. */
+function apportTxt(c, L) {
+  const n = (c.aRecommande || []).length, p = L.apportDe(c.id).enCours.size;
+  return `a recommandé ${pl(n, "personne")}, ${p ? pl(p, "piste en cours", "pistes en cours") : "aucune piste en cours"} via elle`;
+}
 
 // ---------------- Lignes : une forme commune aux personnes et aux pistes ----------------
 
@@ -58,10 +125,11 @@ function piste(p, ctx, toutes) {
 }
 
 /** Lignes après la recherche et les filtres d'origine, de priorité et d'origine précise (entonnoir), sans le filtre d'étape. */
-function lignes(ctx) {
+function lignes(ctx, masque) {
   const S = ctx.S, f = S.lf, R = reseauEtat(), q = nrm(f.q.trim());
   const pistesSeules = f.orig === "commercial" || f.prio !== "" || f.tag != null;
-  const pers = pistesSeules || !R.items ? [] : R.items.filter((c) => isPers(c) && c.parcours).map(personne);
+  // Une personne du temps Réseau qui a une piste en cours figure dans la ligne de sa piste, pas dans une ligne à elle.
+  const pers = pistesSeules || !R.items ? [] : R.items.filter((c) => isPers(c) && c.parcours && !masque.has(c.id)).map(personne);
   const pis = (S.items || []).filter((p) => {
     if (f.orig === "reseau" && !estReseau(p)) return false;
     if (f.orig === "commercial" && estReseau(p)) return false;
@@ -87,7 +155,8 @@ export function lignesHTML(ctx) {
   const libelle = Object.fromEntries([...temps.flatMap(([, l]) => l.map(([k, n, c]) => [k, [n, c]])), ...Object.entries(SORTIE_COL).map(([n, c]) => ["x:" + n, [n, c]])]);
   const enCoursCle = (k) => k.startsWith("r:") || k.startsWith("p:");
 
-  const tout = lignes(ctx);
+  const L = liensDe(ctx), dbl = doublons(ctx, L);
+  const tout = lignes(ctx, new Set(dbl.map((c) => c.id)));
   const nb = {}; for (const l of tout) nb[l.cle] = (nb[l.cle] || 0) + 1;
   const act = tout.filter((l) => enCoursCle(l.cle));
   const dues = act.filter((l) => l.ech && l.ech.slice(0, 10) <= today()).length, sans = act.filter((l) => l.sans).length;
@@ -99,7 +168,7 @@ export function lignesHTML(ctx) {
 
   const ech = f.tri === "ech";
   const tri = `<div class="psort"><span>Trier par</span><button class="${ech ? "" : "on"}" data-plf="tri:" aria-pressed="${!ech}">étape</button><button class="${ech ? "on" : ""}" data-plf="tri:ech" aria-pressed="${ech}">échéance</button></div>`;
-  const row = (l, avecEtape) => (l.kind === "c" ? rowPersonne(l, avecEtape ? libelle[l.cle] : null) : rowPiste(ctx, l, avecEtape ? libelle[l.cle] || [lab(l.x.etape) || "Étape absente", ctx.stCol(l.x.etape)] : null));
+  const row = (l, avecEtape) => (l.kind === "c" ? rowPersonne(l, avecEtape ? libelle[l.cle] : null, L) : rowPiste(ctx, l, avecEtape ? libelle[l.cle] || [lab(l.x.etape) || "Étape absente", ctx.stCol(l.x.etape)] : null, L));
   let liste;
   if (ech) liste = shown.slice().sort(parEch).map((l) => row(l, !st)).join("");
   else {
@@ -116,14 +185,19 @@ export function lignesHTML(ctx) {
     ${f.tag != null ? `<div class="chips" style="margin-bottom:10px"><button class="chip st-encours" data-plf="tag:" title="Retirer ce filtre">Origine ${esc(f.tag ? lab(f.tag) : "absente")}${f.toutes ? ", closes comprises" : ""} ${ic("close", "ic-sm")}</button></div>` : ""}`;
   const note = R.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>Personnes du parcours non lues. ${esc(R.error)} <button class="lnk" data-plf="relire:1">Réessayer</button></span></div>`
     : !R.items && f.orig !== "commercial" && f.prio === "" && f.tag == null ? `<p class="small muted">Chargement des personnes du parcours…</p>` : "";
-  return `${filtres}${R.items ? formBox() : ""}${note}
+  const range = f.range, n = dbl.length;
+  const bandeau = !n ? "" : `<div class="banner info pl-dbl" role="status">${ic("link", "ic-sm")}<span><b>${n} personne${n > 1 ? "s ont" : " a"} déjà une piste en cours.</b> <span class="small">${esc(dbl.slice(0, 3).map((c) => c.nom.trim()).join(", "))}${n > 3 ? ` et ${n - 3} autre${n > 4 ? "s" : ""}` : ""}.</span> ${n > 1 ? "Elles figurent dans la ligne de leur piste" : "Elle figure dans la ligne de sa piste"}.</span>
+    <button class="btn sm" data-plranger ${range ? "disabled" : ""}>${range ? "Enregistrement…" : n > 1 ? "Les passer à Piste créée" : "La passer à Piste créée"}</button></div>`;
+  return `${filtres}${R.items ? formBox() : ""}${note}${bandeau}
     <div class="parc-sum"><span><b>${act.length}</b> en cours</span><span class="${dues ? "alert" : ""}"><b>${dues}</b> action${dues > 1 ? "s" : ""} due${dues > 1 ? "s" : ""}</span><span><b>${sans}</b> sans prochaine action</span></div>
     ${frise}${tri}<div class="prlist">${liste || `<p class="empty">Rien ici avec ces filtres.</p>`}</div>`;
 }
 
-function rowPersonne(l, etape) {
+function rowPersonne(l, etape, L) {
   const c = l.x, by = byOf(c), to = c.aRecommande.length, org = orgsOf(c).find(isOrg), pa = l.pa;
-  const sub = [org ? org.nom : c.position, by.length ? "par " + by.map((b) => b.nom.trim()).join(", ") : "", to ? `a recommandé ${to} contact${to > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
+  // Relais : ce que la personne a apporté (lot 3).
+  const apport = l.cle === "x:Relais" ? apportTxt(c, L) : to ? `a recommandé ${to} contact${to > 1 ? "s" : ""}` : "";
+  const sub = [org ? org.nom : c.position, by.length ? "par " + by.map((b) => b.nom.trim()).join(", ") : "", apport].filter(Boolean).join(" · ");
   const href = `#/contacts/${c.id}`, act = pa.tache ? `#/todo/${pa.tache.id}` : href;
   return `<div class="prow pl-row" data-plrow="${href}" data-rzrow="${c.id}">
     <a class="pr-who pl-who" href="${href}"><span class="av" aria-hidden="true">${esc(initials(c.nom))}</span><span class="pl-wt"><span class="pr-n">${esc(c.nom.trim())}</span>${sub ? `<span class="pr-s">${esc(sub)}</span>` : ""}</span></a>
@@ -132,16 +206,18 @@ function rowPersonne(l, etape) {
     ${parcGo(c)}</div>`;
 }
 
-function rowPiste(ctx, l, etape) {
+function rowPiste(ctx, l, etape, L) {
   const p = l.x, S = ctx.S, busy = S.busy.has(p.id), nx = p.prochaine;
-  const cs = (p.contacts || []).map((id) => S.cn[id]).filter(Boolean);
+  // Les personnes du parcours passent en tête des contacts : c'est ici qu'elles figurent quand la piste existe.
+  const enParc = (id) => !!L.contact(id)?.parcours;
+  const cs = (p.contacts || []).slice().sort((a, b) => enParc(b) - enParc(a)).map((id) => S.cn[id]).filter(Boolean);
   const sub = [cs.slice(0, 2).join(", ") + (cs.length > 2 ? ` et ${cs.length - 2} autre${cs.length > 3 ? "s" : ""}` : ""), (p.tags || []).map(lab).join(", ")].filter(Boolean).join(" · ");
   const href = `#/pistes/${p.id}`, plan = S.lf.plan === p.id && !nx;
   const act = !p.prochaineCalculee ? `<span class="small muted">Prochaine action non calculée</span>`
     : nx ? `<a href="#/todo/${esc(nx.id)}">${ic("todo", "ic-sm")} ${esc(nx.nom)}</a>`
     : `<span class="nx-none">Aucune action planifiée</span><button class="lnk" data-plplan="${p.id}" aria-expanded="${plan}">Planifier</button>`;
   return `<div class="prow pl-row" data-plrow="${href}" data-plpiste="${p.id}">
-    <a class="pr-who pl-who" href="${href}"><span class="av pl-cible" aria-hidden="true">${ic("target", "ic-sm")}</span><span class="pl-wt"><span class="pr-n">${esc(p.nom)} ${ctx.stars(p.prio)}</span>${sub ? `<span class="pr-s">${esc(sub)}</span>` : ""}</span></a>
+    <div class="pr-who pl-whob"><a class="pl-who" href="${href}"><span class="av pl-cible" aria-hidden="true">${ic("target", "ic-sm")}</span><span class="pl-wt"><span class="pr-n">${esc(p.nom)} ${ctx.stars(p.prio)}</span>${sub ? `<span class="pr-s">${esc(sub)}</span>` : ""}</span></a>${viaHTML(L.via(p))}</div>
     <div class="pr-act">${etape ? pastille(etape[1], etape[0]) : ""}${act}${plan ? ctx.planForm(p.id, S.busy.has("plan:" + p.id), "ln") : ""}</div>
     <span class="pr-dt ${dateCl(l.ech)}">${dateTxt(l.ech)}</span>
     ${pisteGo(ctx, p, busy)}</div>`;
@@ -176,6 +252,29 @@ export async function setPiste(ctx, id, k, v, undoable = true) {
   else toast(`${p.nom} revient à ${valLab(k, was)}.`);
 }
 
+/**
+ * Rangement des doublons, sur le clic de Jean-Baptiste seulement : chaque personne du bandeau passe à « Opportunité
+ * créée » dans Notion (fonction reseau, une par une). « Annuler » pendant 6 secondes remet chaque étape d'avant.
+ */
+async function ranger(ctx) {
+  const S = ctx.S, v = optOf("Opportunité créée");
+  if (S.lf.range) return;
+  if (!v) { toast("L'étape « Opportunité créée » est absente de Notion.", "err"); return; }
+  const list = doublons(ctx);
+  if (!list.length) return;
+  S.lf.range = true; ctx.render();
+  const faits = [];
+  try { for (const c of list) { const was = c.parcours; if (await setParcours(c.id, v, false)) faits.push([c.id, was]); } }
+  finally { S.lf.range = false; ctx.render(); }
+  if (!faits.length) return;
+  const n = faits.length, tous = n === list.length ? "" : ` sur ${list.length}`;
+  toastUndo(`${n}${tous} personne${n > 1 ? "s passées" : " passée"} à Piste créée. Enregistré dans Notion.`, async () => {
+    let ok = 0;
+    for (const [id, was] of faits) if (await setParcours(id, was, false)) ok++;
+    toast(ok === n ? `Étape${n > 1 ? "s" : ""} d'avant remise${n > 1 ? "s" : ""}.` : `${ok} étape${ok > 1 ? "s" : ""} sur ${n} remise${ok > 1 ? "s" : ""}.`);
+  });
+}
+
 // ---------------- Événements ----------------
 
 export function bindLignes(root, ctx) {
@@ -194,6 +293,7 @@ export function bindLignes(root, ctx) {
     if (set) { set.closest("details")?.removeAttribute("open"); S.focus = `[data-plmenu="${set.dataset.plset}"] summary`; setPiste(ctx, set.dataset.plset, set.dataset.k, set.dataset.v); return; }
     const win = e.target.closest("[data-plwin]");
     if (win) { win.closest("details")?.removeAttribute("open"); ctx.gagner(win.dataset.plwin); return; }
+    if (e.target.closest("[data-plranger]")) { ranger(ctx); return; }
     const pl = e.target.closest("[data-plplan]");
     if (pl) { S.lf.plan = S.lf.plan === pl.dataset.plplan ? null : pl.dataset.plplan; ctx.render(); setTimeout(() => root.querySelector(`#ln-n-${CSS.escape(pl.dataset.plplan)}`)?.focus(), 0); return; }
     // Un clic sur la ligne, hors liens et boutons, ouvre la fiche.

@@ -1344,3 +1344,27 @@ body.ed-on #agp { visibility: hidden; }
 .au-l[data-etat="a_verifier"] .au-r { color: var(--alert-strong); }
 .sante-alerte { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 10px; font-size: 13px; color: var(--alert-strong); overflow-wrap: anywhere; }
 .sante-alerte .ic { color: var(--alert); margin-top: 2px; flex: none; }
+
+/* Refonte Pistes, lot 3 (04/12/2026) : lien entre la personne et sa piste. */
+.pl-whob > a.pl-who { text-decoration: none; color: inherit; display: flex; min-width: 0; }
+.pl-whob > a.pl-who:hover .pr-n { text-decoration: underline; text-underline-offset: 3px; }
+.pl-via { padding-left: 42px; }
+.pl-via a { color: var(--teal-strong); text-decoration: none; }
+.pl-via a:hover { text-decoration: underline; }
+.pl-dbl { margin: 0 0 12px; align-items: center; flex-wrap: wrap; }
+.pl-dbl > span { flex: 1; min-width: 200px; }
+.pp-via { white-space: nowrap; }
+.bande-h { font: 600 17px var(--font-head); margin: 4px 0 8px; display: flex; align-items: center; gap: 8px; }
+.bande-h + p { margin: -4px 0 10px; }
+.rzboard { margin-bottom: 22px; }
+.rzboard .col { min-height: 90px; }
+.rzboard .rzcard[draggable="true"] { cursor: grab; }
+.rp-big { font-size: 15px; margin: 2px 0 8px; }
+.rp-big b { font: 700 26px var(--font-head); color: var(--teal); margin-right: 4px; }
+.rp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rp-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--line); min-width: 0; }
+.rp-list li:first-child { border-top: 0; }
+.rp-list a { font-weight: 600; color: inherit; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
+.rp-list a:hover { text-decoration: underline; }
+.rp-list .rp-n { margin-left: auto; font-size: 13px; color: var(--ink-muted); }
+.rp-list .rp-n b { color: var(--ink); }

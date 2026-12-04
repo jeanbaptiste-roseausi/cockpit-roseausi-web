@@ -4,8 +4,8 @@
 import { croixAnnuler } from "./annuler.js";
 import { pistesApi, todoApi, projetsIndex } from "./api.js";
 import { contactIndex, invalidateACreer, refreshContacts } from "./contacts.js";
-import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox } from "./reseau.js";
-import { lignesHTML, bindLignes } from "./pipeline.js";
+import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox, parcCard, setParcours, P_ACT, optOf, pCol, pLab, isPers } from "./reseau.js";
+import { lignesHTML, bindLignes, liens, doublons, viaDe } from "./pipeline.js";
 import { setTaskEtat } from "./todo.js";
 import { $, esc, ic, nrm, fd, due, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, fmtIcon, taSpan, chip, syncOf, syncSpan, staleBanner, initials, setNoteSaver, swapHTML } from "./ui.js";
 import { og } from "./origines.js";
@@ -38,6 +38,8 @@ export const pistesView = {
     parcoursDans(container, () => render());
     render();
     await Promise.all([S.items ? null : load(), reseauEtat().items ? null : chargerReseau()]);
+    // « Via » de la fiche piste ouverte d'emblée : calculé une fois le réseau lu.
+    if (S.open && !S.open.isNew) renderDrawer();
   },
   open: openPiste,
   // #/pistes/new (bouton « + Piste ») et #/pistes/new/contact/<id> (bouton « Piste » du parcours réseau).
@@ -184,6 +186,7 @@ function pilotage() {
     <div class="kpi ${sans.length ? "alert" : ""}"><b>${sans.length}</b><span>Sans prochaine action</span><small>pistes actives sans tâche ouverte</small></div>
     <div class="kpi"><b>${j1(pond).replace(" j", "")}<small> j</small></b><span>Jours pondérés</span><small>pipe ouvert, formule Notion</small></div>
   </div>
+  ${reperesReseau()}
   <div class="grid2 pi-top">${entonnoir()}${effort(e)}</div>
   <div class="grid2">
     <section class="card"><div class="card-h"><h2>Relances dues</h2><span class="count">${rel.length}</span></div>
@@ -194,6 +197,33 @@ function pilotage() {
       <div class="list">${sans.map((p) => pisteRow(p, { plan: true })).join("") || `<p class="empty">Toutes les pistes actives ont une tâche ouverte liée.</p>`}</div></section>
   </div>
 `;
+}
+
+/**
+ * Deux repères réseau sous les indicateurs (lot 3), en listes lisibles au téléphone : le passage du parcours réseau
+ * vers une piste, et qui apporte des pistes (recommandeurs des contacts des pistes en cours ou gagnées).
+ */
+function reperesReseau() {
+  const R = reseauEtat();
+  if (R.error) return `<div class="banner" style="margin-bottom:16px">${ic("alert", "ic-sm")}<span>Repères réseau indisponibles. ${esc(R.error)}</span></div>`;
+  if (!R.items) return `<p class="small muted" style="margin-bottom:16px">Chargement des repères réseau…</p>`;
+  const L = liens(S.items, R.items);
+  const parc = R.items.filter((c) => isPers(c) && c.parcours && lab(c.parcours) !== "Contact");
+  const avec = parc.filter(L.aUnePiste).length, t = parc.length, taux = t ? Math.round((avec / t) * 100) : 0;
+  const ap = L.apports().map((a) => ({ ...a, n: a.enCours.size + a.gagnees.size }))
+    .sort((a, b) => b.n - a.n || b.gagnees.size - a.gagnees.size || a.c.nom.trim().localeCompare(b.c.nom.trim(), "fr"));
+  const MAX = 10, plus = S.f.apports ? ap.length : MAX;
+  const det = (a) => [a.enCours.size ? `<b>${a.enCours.size}</b> en cours` : "", a.gagnees.size ? `<b>${a.gagnees.size}</b> gagnée${a.gagnees.size > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+  return `<div class="grid2 pi-reseau" style="margin-bottom:16px">
+    <section class="card"><div class="card-h"><h2>Passage vers une piste</h2></div>
+      <p class="rp-big"><b>${taux} %</b>${avec} personne${avec > 1 ? "s" : ""} sur ${t} ${avec > 1 ? "ont" : "a"} au moins une piste.</p>
+      <div class="fn-bar" role="img" aria-label="${taux} %"><i style="width:${taux}%;background:var(--teal)"></i></div>
+      <p class="small muted" style="margin-top:8px">Personnes du parcours réseau, hors parcours exclus. Une piste compte qu'elle soit en cours, gagnée ou close.</p></section>
+    <section class="card"><div class="card-h"><h2>Qui m'apporte des pistes</h2><span class="count">${ap.length}</span></div>
+      <p class="small muted" style="margin-bottom:4px">Les personnes qui ont recommandé un contact d'une piste, avec les pistes en cours et gagnées via elles.</p>
+      ${ap.length ? `<ol class="rp-list">${ap.slice(0, plus).map((a) => `<li><a href="#/contacts/${esc(a.c.id)}">${esc(a.c.nom.trim())}</a><span class="rp-n">${det(a)}</span></li>`).join("")}</ol>
+      ${ap.length > MAX ? `<button class="lnk" data-pif="apports:${S.f.apports ? "" : "1"}">${S.f.apports ? "Voir moins" : `Voir les ${ap.length}`}</button>` : ""}` : `<p class="empty">Aucune piste en cours ou gagnée n'a encore de recommandeur.</p>`}</section>
+  </div>`;
 }
 
 function entonnoir() {
@@ -242,7 +272,26 @@ function tableau() {
     const items = list.filter((p) => p.etape === st);
     return `<section class="col" data-pidrop="${esc(st)}"><div class="col-h"><i class="dot" style="background:${stCol(st)}"></i>${esc(lab(st))}<span class="n">${items.length}</span></div>${items.map((p) => pisteCard(p, true)).join("") || `<p class="small muted" style="padding:6px">Glisser une piste ici</p>`}</section>`;
   }).join("");
-  return syncLine(` ${list.length} pistes. Glisse une carte d'une colonne à l'autre pour changer son étape dans Notion.`) + `<div class="board piboard">${cols}</div>`;
+  return syncLine(` ${list.length} pistes. Glisse une carte d'une colonne à l'autre pour changer son étape dans Notion.`) + bandeReseau()
+    + `<h2 class="bande-h">${ic("target", "ic-sm")}Pistes</h2><div class="board piboard">${cols}</div>`;
+}
+
+/**
+ * Bande Réseau du Tableau (lot 3, ordinateur) : une colonne par étape du temps Réseau, les cartes des personnes.
+ * Glisser une carte change son Parcours réseau dans Notion, avec « Annuler » 6 secondes (setParcours de reseau.js).
+ * Une personne qui a une piste en cours figure dans sa piste, comme dans les Lignes.
+ */
+function bandeReseau() {
+  const R = reseauEtat(), h = `<h2 class="bande-h">${ic("users", "ic-sm")}Réseau</h2>`;
+  if (R.error) return h + `<div class="banner" style="margin-bottom:16px">${ic("alert", "ic-sm")}<span>Personnes du parcours non lues. ${esc(R.error)}</span></div>`;
+  if (!R.items) return h + `<p class="small muted" style="margin-bottom:16px">Chargement des personnes du parcours…</p>`;
+  const masq = new Set(doublons(CTX).map((c) => c.id));
+  const byDate = (a, b) => String(a.prochaine?.echeance || a.dateProchaineAction || "9").localeCompare(String(b.prochaine?.echeance || b.dateProchaineAction || "9")) || a.nom.trim().localeCompare(b.nom.trim(), "fr");
+  const cols = P_ACT.map(optOf).filter(Boolean).map((v) => {
+    const items = R.items.filter((c) => isPers(c) && c.parcours === v && !masq.has(c.id)).sort(byDate);
+    return `<section class="col" data-rzdrop="${esc(v)}"><div class="col-h"><i class="dot" style="background:${pCol(v)}"></i>${esc(pLab(v))}<span class="n">${items.length}</span></div>${items.map((c) => parcCard(c, true)).join("") || `<p class="small muted" style="padding:6px">Glisser une personne ici</p>`}</section>`;
+  }).join("");
+  return h + `<p class="small muted">Glisse une personne d'une étape à l'autre pour changer son Parcours réseau dans Notion.</p><div class="board rzboard">${cols}</div>`;
 }
 
 // ---------------- Écriture ----------------
@@ -478,6 +527,8 @@ function band(o, p) {
     !p.prochaineCalculee ? "" : nx ? ppLink(`#/todo/${nx.id}`, `${nxLate ? ic("alert", "ic-sm") : ic("flag", "ic-sm")}${nx.echeance ? esc(fd(nx.echeance)) : "Sans échéance"}`, `pp-calc dash ${nxLate ? "c-crit" : ""}`, `Prochaine action, tâche TO DO liée : ${nx.nom}`) : "",
     ppTxt(last ? `Dernier échange ${esc(ago(last))}` : "Aucun échange", "pp-calc dash", last ? `${fd(last)}, calculé depuis le journal` : "Calculé depuis le journal"),
     ppBtn(`data-pisec="reperes"`, `${esc(pct(p.probabilite))} · ${esc(j1(p.joursPonderes))} pondéré${p.joursPonderes > 1 ? "s" : ""}`, "pp-calc dash", "Pondération, formules Notion. Le détail est dans Repères"),
+    // « Via » (lot 3) : recommandeurs des contacts de la piste, hors « moi, réseau perso ».
+    ...viaDe(CTX, p).map((r) => ppLink(`#/contacts/${r.id}`, `${ic("link", "ic-sm")}Via ${esc(r.nom.trim())}`, "pp-via", `Recommandé par ${r.nom.trim()}. Ouvrir sa fiche`)),
     ...p.projets.map((id) => ppLink(`#/projets/${id}`, `${ic("folder", "ic-sm")}${esc(p.projetsNoms?.[id] ?? S.pn[id] ?? "Projet")}`, "pj", "Ouvrir le projet")),
   ];
   return ppBand(chips);
@@ -626,11 +677,23 @@ export function bindPistesEvents(root) {
   });
   root.addEventListener("click", (e) => { const b = e.target.closest?.("[data-plgo]"); if (b && host && host.contains(b)) planifier(b); });
   // Glisser-déposer du tableau (souris, ordinateur) : changement d'étape.
-  let dragId = null;
-  root.addEventListener("dragstart", (e) => { const c = e.target.closest?.("[data-pidrag]"); if (!c) return; dragId = c.dataset.pidrag; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
-  root.addEventListener("dragend", (e) => { e.target.closest?.("[data-pidrag]")?.classList.remove("dragging"); root.querySelectorAll(".col.over").forEach((c) => c.classList.remove("over")); dragId = null; });
-  root.addEventListener("dragover", (e) => { const col = e.target.closest?.("[data-pidrop]"); if (!col || !dragId) return; e.preventDefault(); root.querySelectorAll(".col.over").forEach((c) => c !== col && c.classList.remove("over")); col.classList.add("over"); });
+  let dragId = null, rzDrag = null;
+  root.addEventListener("dragstart", (e) => {
+    // Bande Réseau (lot 3) : une personne glissée d'une étape du parcours à l'autre.
+    const r = e.target.closest?.("[data-rzdrag]");
+    if (r) { rzDrag = r.dataset.rzdrag; r.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", rzDrag); return; }
+    const c = e.target.closest?.("[data-pidrag]"); if (!c) return; dragId = c.dataset.pidrag; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId);
+  });
+  root.addEventListener("dragend", (e) => { e.target.closest?.("[data-pidrag], [data-rzdrag]")?.classList.remove("dragging"); root.querySelectorAll(".col.over").forEach((c) => c.classList.remove("over")); dragId = null; rzDrag = null; });
+  root.addEventListener("dragover", (e) => { const col = e.target.closest?.(rzDrag ? "[data-rzdrop]" : "[data-pidrop]"); if (!col || !(dragId || rzDrag)) return; e.preventDefault(); root.querySelectorAll(".col.over").forEach((c) => c !== col && c.classList.remove("over")); col.classList.add("over"); });
   root.addEventListener("drop", (e) => {
+    if (rzDrag) {
+      const col = e.target.closest?.("[data-rzdrop]"); const id = rzDrag; rzDrag = null;
+      if (!col) return;
+      e.preventDefault(); col.classList.remove("over");
+      setParcours(id, col.dataset.rzdrop); // « Annuler » 6 secondes, étape d'avant remise
+      return;
+    }
     const col = e.target.closest?.("[data-pidrop]"); if (!col || !dragId) return;
     e.preventDefault(); col.classList.remove("over");
     const id = dragId, st = col.dataset.pidrop; dragId = null;
