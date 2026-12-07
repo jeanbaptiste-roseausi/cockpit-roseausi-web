@@ -747,11 +747,15 @@ export function bindDrawerEvents(root) {
 // ---------------- Créer un contact (26/11/2026) ----------------
 // Formulaire repris de la maquette (Nouveau contact) et des propriétés existantes de la base Contacts : nom,
 // type, poste (Position), organisation (Rattaché à), mail, téléphone, LinkedIn, recommandé par, statut de
-// prospection (Qualif Prospect), parcours réseau, notes. Aucune propriété ni option n'est créée dans Notion.
+// prospection (Qualif Prospect), parcours réseau, notes. Aucune propriété n'est créée dans Notion.
 // Avant de créer, les contacts au nom proche (miroir) sont proposés. Avec une piste : « Créer et rattacher ».
+// Création à la volée (07/12/2026) : un poste absent de la liste est ajouté à Position par Notion à la création ;
+// une organisation absente des contacts est créée avant le contact (envoyée comme « Rattaché à »:
+// [{ creer: "Nom" }], voir supabase/functions/contacts/creation.ts), après la même vérification des doublons.
 
 async function openNewContact(pisteId) {
-  S.open = { id: "new", isNew: true, piste: pisteId, pisteNom: null, f: {}, doublons: null, busy: false, err: null, force: false, saving: new Set() };
+  S.open = { id: "new", isNew: true, piste: pisteId, pisteNom: null, f: {}, doublons: null, busy: false, err: null, force: false, saving: new Set(),
+    orgDoublons: null, orgForce: false, okOrg: false, orgPick: null };
   setDrawerOwner("contacts");
   renderDrawer();
   try { if (!S.schema) S.schema = await contactsApi.schema(); } catch (e) { if (S.open?.isNew) S.open.err = e.message; }
@@ -768,10 +772,26 @@ const NOUVEAU = [
   ["Qualif Prospect", "Statut de prospection", "select"], ["Parcours réseau", "Parcours réseau", "select"], ["Notes", "Notes", "textarea"],
 ];
 
+/** Nom réduit pour comparer sans casse, accents ni ponctuation (même règle que la fonction). */
+const red = (s) => nrm(String(s ?? "")).replace(/[^a-z0-9]+/g, " ").trim();
+const orgsOf = () => (S.items || []).filter((c) => c.type === "Organisation" || c.type === "Réseau");
+/** Poste saisi : option existante (comparaison souple), ou null s'il est nouveau. */
+const posteExistant = (v) => { const r = red(v), t = String(v ?? "").trim(); return (S.schema?.editable?.Position?.options || []).find((x) => x === t || (r && red(x) === r)) || null; };
+/** Organisation saisie : contact Organisation ou Réseau existant, choisi dans les doublons, ou créé à l'instant. */
+function orgExistante(o, v) {
+  const r = red(v); if (!r) return null;
+  if (o.orgPick && red(o.orgPick.nom) === r) return o.orgPick;
+  return orgsOf().find((c) => red(c.nom) === r) || null;
+}
+const HINT_POSTE = "Nouveau poste, ajouté dans Notion à la création.";
+const HINT_ORG = "Nouvelle organisation, créée dans Notion avec le contact.";
+const hintPoste = (v) => String(v ?? "").trim() && !posteExistant(v) ? HINT_POSTE : "";
+const hintOrg = (o, v) => String(v ?? "").trim() && !orgExistante(o, v) ? HINT_ORG : "";
+
 function renderNew(o) {
   ficheTop({ kind: "Nouveau contact", url: null, side: false });
   const ed = S.schema?.editable || {}, f = o.f;
-  const orgs = (S.items || []).filter((c) => c.type === "Organisation" || c.type === "Réseau");
+  const orgs = orgsOf();
   const pers = (S.items || []).filter((c) => c.type === "Personne" || !c.type);
   const fld = ([k, label, kind]) => {
     const id = "nc-" + nrm(k).replace(/[^a-z0-9]+/g, "-"), v = f[k] ?? (k === "Type" ? "Personne" : "");
@@ -784,11 +804,11 @@ function renderNew(o) {
     }
     if (kind === "datalist") {
       const opts = ed[k]?.options || [];
-      return `<div class="fld">${lab}<input id="${id}" data-nc="${esc(k)}" list="nc-pos" value="${esc(v)}" autocomplete="off" placeholder="Un poste déjà présent dans Notion" ${dis}><datalist id="nc-pos">${opts.map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="small muted">Un poste déjà présent dans Notion, ou vide (le cockpit n'ajoute pas d'option).</span></div>`;
+      return `<div class="fld">${lab}<input id="${id}" data-nc="${esc(k)}" list="nc-pos" value="${esc(v)}" autocomplete="off" placeholder="Choisis ou tape un poste" ${dis}><datalist id="nc-pos">${opts.map((x) => `<option value="${esc(x)}">`).join("")}</datalist><span class="small nc-hint" data-nchint="Position" aria-live="polite">${esc(hintPoste(v))}</span></div>`;
     }
     if (kind === "org" || kind === "pers") {
       const list = kind === "org" ? orgs : pers;
-      return `<div class="fld">${lab}<input id="${id}" data-nc="${esc(k)}" list="${id}-l" value="${esc(v)}" autocomplete="off" placeholder="${kind === "org" ? "Organisation ou réseau existant" : "Qui t'a présenté cette personne"}" ${dis}><datalist id="${id}-l">${list.map((c) => `<option value="${esc(String(c.nom).trim())}">`).join("")}</datalist></div>`;
+      return `<div class="fld">${lab}<input id="${id}" data-nc="${esc(k)}" list="${id}-l" value="${esc(v)}" autocomplete="off" placeholder="${kind === "org" ? "Choisis ou tape une organisation" : "Qui t'a présenté cette personne"}" ${dis}><datalist id="${id}-l">${list.map((c) => `<option value="${esc(String(c.nom).trim())}">`).join("")}</datalist>${kind === "org" ? `<span class="small nc-hint" data-nchint="Rattaché à" aria-live="polite">${esc(hintOrg(o, v))}</span>${orgDbl(o)}` : ""}</div>`;
     }
     if (kind === "textarea") return `<div class="fld wide">${lab}<textarea id="${id}" data-nc="${esc(k)}" rows="3" maxlength="10000" ${dis}>${esc(v)}</textarea><span class="small muted">Rangées dans ${(f["Type"] || "Personne") === "Personne" ? "Notes contacts" : "Notes entreprise"}.</span></div>`;
     return `<div class="fld ${k === "Nom" ? "wide" : ""}">${lab}<input id="${id}" type="${kind}" data-nc="${esc(k)}" value="${esc(v)}" autocomplete="off" ${k === "Nom" ? "required" : ""} ${kind === "url" ? `placeholder="https://"` : ""} ${dis}></div>`;
@@ -805,6 +825,34 @@ function renderNew(o) {
     ${!S.schema ? `<p class="empty">Chargement des champs…</p>` : `<form class="form" id="nc-form" onsubmit="return false">${NOUVEAU.map(fld).join("")}${dbl}
       <div class="mfoot wide"><a class="btn sm" href="${o.piste ? `#/pistes/${o.piste}` : "#/contacts"}">Annuler</a><button class="btn sm pri" type="button" data-ncact="create" ${o.busy ? "disabled" : ""}>${o.busy ? "Création dans Notion…" : o.piste ? "Créer et rattacher" : "Créer le contact"}</button></div></form>
       <p class="small muted" style="margin-top:10px">Seules les propriétés existantes de la base Contacts sont remplies. Les contacts au nom proche sont cherchés dans le miroir pendant la saisie du nom.</p>`}`);
+}
+
+/** Fiches au nom proche de l'organisation nouvelle : en rattacher une, ou créer quand même (07/12/2026). */
+function orgDbl(o) {
+  const d = o.orgDoublons, nom = String(o.f["Rattaché à"] || "").trim();
+  if (!d?.length || !nom || orgExistante(o, nom)) return "";
+  const dis = o.busy ? "disabled" : "";
+  return `<div class="dbl" data-ncorgdbl><b>Fiche proche de « ${esc(nom)} » dans Notion</b><p class="small" style="margin:4px 0 8px">Rattache le contact à une fiche existante plutôt que d'en créer une seconde.</p>
+    <div class="list">${d.map((x) => `<div class="row"><div class="rm"><div class="rt">${esc(x.nom)}</div><div class="rs">${esc([x.type, x.raison].filter(Boolean).join(" · "))}</div></div>
+      <div class="rr">${x.type === "Organisation" || x.type === "Réseau" ? `<button class="btn sm pri" type="button" data-ncorg="${esc(x.id)}" data-ncorgnom="${esc(x.nom)}" ${dis}>Rattacher celle-ci</button>` : `<a class="btn sm" href="#/contacts/${x.id}">Ouvrir</a>`}</div></div>`).join("")}</div>
+    ${o.orgForce ? `<p class="small" style="margin-top:8px">Aucune ne convient. <button class="btn sm" type="button" data-ncact="force-org" ${dis}>Créer quand même</button></p>` : ""}</div>`;
+}
+
+/** Mention sous Poste et Organisation, mise à jour pendant la saisie sans redessiner le formulaire. */
+function setHint(o, k) {
+  const el = drawerHost.querySelector(`[data-nchint="${k}"]`);
+  if (el) el.textContent = k === "Position" ? hintPoste(o.f[k]) : hintOrg(o, o.f[k]);
+}
+
+let orgTimer = null;
+function watchOrgDoublons(o) {
+  clearTimeout(orgTimer);
+  orgTimer = setTimeout(async () => {
+    const nom = String(o.f["Rattaché à"] || "").trim();
+    const show = (list) => { o.orgDoublons = list; o.orgForce = false; o.okOrg = false; renderDrawer(); };
+    if (nom.length < 3 || orgExistante(o, nom)) { if (o.orgDoublons) show(null); return; }
+    try { const r = await contactsApi.doublons(nom); if (S.open === o && String(o.f["Rattaché à"] || "").trim() === nom) show(r.doublons || []); } catch { /* la création la refera */ }
+  }, 450);
 }
 
 /** Lit le formulaire dans o.f (valeurs telles que saisies). */
@@ -826,14 +874,17 @@ function watchDoublons(o) {
 function valuesOf(o) {
   const f = o.f, v = {};
   const byName = (list, n) => list.find((c) => nrm(String(c.nom).trim()) === nrm(String(n).trim()));
-  for (const k of ["Nom", "Type", "Position", "Email", "Phone", "Linkedin", "Qualif Prospect", "Parcours réseau"]) if (String(f[k] ?? "").trim()) v[k] = String(f[k]).trim();
+  for (const k of ["Nom", "Type", "Position", "Email", "Phone", "Linkedin", "Qualif Prospect", "Parcours réseau"]) if (String(f[k] ?? "").trim()) v[k] = String(f[k]).trim().replace(/\s+/g, " ");
   if (!v["Type"]) v["Type"] = "Personne";
-  if (v["Position"] && !(S.schema?.editable?.Position?.options || []).includes(v["Position"])) { o.err = `« ${v["Position"]} » n'est pas un poste de Notion : choisis-en un dans la liste ou laisse vide (le cockpit ne crée pas de nouvelle option).`; return null; }
-  for (const [k, what] of [["Rattaché à", "organisation"], ["Recommandé par", "personne"]]) {
-    if (!String(f[k] ?? "").trim()) continue;
-    const c = byName(S.items || [], f[k]);
-    if (!c) { o.err = `${what === "organisation" ? "Organisation" : "Personne"} « ${f[k]} » introuvable parmi les contacts actifs : choisis-la dans la liste.`; return null; }
-    v[k] = [c.id];
+  // Poste : l'option existante si elle correspond, sinon le texte tel quel (Notion ajoutera l'option).
+  if (v["Position"]) v["Position"] = posteExistant(v["Position"]) || v["Position"];
+  // Organisation : la fiche existante si elle correspond, sinon son nom, créée par la fonction avant le contact.
+  const org = String(f["Rattaché à"] ?? "").trim().replace(/\s+/g, " ");
+  if (org) { const c = orgExistante(o, org) || byName(S.items || [], org); v["Rattaché à"] = [c ? c.id : { creer: org }]; }
+  if (String(f["Recommandé par"] ?? "").trim()) {
+    const c = byName(S.items || [], f["Recommandé par"]);
+    if (!c) { o.err = `Personne « ${f["Recommandé par"]} » introuvable parmi les contacts actifs. Choisis-la dans la liste.`; return null; }
+    v["Recommandé par"] = [c.id];
   }
   if (String(f["Notes"] ?? "").trim()) v[v["Type"] === "Personne" ? NOTES_CONTACT : NOTES_ENTREPRISE] = String(f["Notes"]).trim();
   return v;
@@ -841,27 +892,38 @@ function valuesOf(o) {
 
 async function createNew(o, force = false) {
   readNew(o); o.err = null;
+  if (force) o.okContact = true;
   const v = valuesOf(o);
   if (!v || !v["Nom"]) { if (v) o.err = "Donne le nom du contact."; renderDrawer(); return; }
   o.busy = true; renderDrawer();
   try {
-    const r = await contactsApi.create(v, { piste: o.piste, confirmerDoublon: force });
+    const r = await contactsApi.create(v, { piste: o.piste, confirmerDoublon: !!o.okContact, confirmerDoublonOrganisation: !!o.okOrg });
     if (S.open !== o) return;
     S.acreer = null;
+    // Poste nouveau : ajouté à la liste gardée, pour le contact suivant (la fonction a relu le schéma).
+    const pos = S.schema?.editable?.Position;
+    if (r.nouveauPoste && pos?.options && !pos.options.includes(r.nouveauPoste)) pos.options.push(r.nouveauPoste);
     load(true);
+    const plus = [r.nouveauPoste ? `Poste « ${r.nouveauPoste} » ajouté dans Notion.` : "",
+      r.organisation ? `Organisation « ${r.organisation.nom} » créée aussi, complète-la depuis sa fiche.` : ""].filter(Boolean).join(" ");
     if (o.piste) {
-      if (r.rattachementErreur) toast(r.rattachementErreur, "err"); else toast(`${r.contact.nom} créé dans Notion et rattaché à la piste.`);
+      if (r.rattachementErreur) toast(`${r.rattachementErreur} ${plus}`.trim(), "err"); else toast(`${r.contact.nom} créé dans Notion et rattaché à la piste. ${plus}`.trim());
       refreshPistes(); pisteSection(o.piste, "contacts");
       location.hash = `#/pistes/${o.piste}`;
     } else {
-      toast(`${r.contact.nom} créé dans Notion.`);
+      toast(`${r.contact.nom} créé dans Notion. ${plus}`.trim());
       location.hash = `#/contacts/${r.contact.id}`;
     }
   } catch (e) {
     if (S.open !== o) return;
     o.busy = false;
     if (e.code === "doublon") { o.doublons = e.details?.doublons || o.doublons || []; o.force = true; o.err = e.message; }
-    else o.err = e.message;
+    else if (e.code === "doublon_organisation") { o.orgDoublons = e.details?.doublons || o.orgDoublons || []; o.orgForce = true; o.err = `${e.message} Rattache le contact à l'une d'elles, ou crée quand même.`; }
+    else {
+      // Organisation créée, contact en échec : la relance reprendra l'organisation, rien n'a été supprimé.
+      if (e.code === "contact_apres_organisation" && e.details?.organisation) { o.orgPick = e.details.organisation; o.orgDoublons = null; load(true); }
+      o.err = e.message;
+    }
     renderDrawer();
   }
 }
@@ -882,6 +944,8 @@ export function bindNewContactEvents(root) {
     const o = S.open; if (!o?.isNew || !ownsDrawer("contacts") || !e.target.dataset?.nc) return;
     o.f[e.target.dataset.nc] = e.target.value;
     if (e.target.dataset.nc === "Nom") watchDoublons(o);
+    if (e.target.dataset.nc === "Position") setHint(o, "Position");
+    if (e.target.dataset.nc === "Rattaché à") { setHint(o, "Rattaché à"); watchOrgDoublons(o); }
   });
   root.addEventListener("change", (e) => {
     const o = S.open; if (!o?.isNew || !ownsDrawer("contacts") || e.target.dataset?.nc !== "Type") return;
@@ -892,6 +956,16 @@ export function bindNewContactEvents(root) {
     const a = e.target.closest("[data-ncact]")?.dataset.ncact;
     if (a === "create") { createNew(o, false); return; }
     if (a === "force") { createNew(o, true); return; }
+    if (a === "force-org") { o.okOrg = true; createNew(o, false); return; }
+    const og = e.target.closest("[data-ncorg]");
+    if (og) {
+      // Fiche existante choisie : le contact y sera rattaché ; après un refus, la création repart aussitôt.
+      readNew(o);
+      o.orgPick = { id: og.dataset.ncorg, nom: og.dataset.ncorgnom }; o.f["Rattaché à"] = o.orgPick.nom;
+      const relance = o.orgForce; o.orgDoublons = null; o.orgForce = false; o.err = null;
+      if (relance) createNew(o, false); else renderDrawer();
+      return;
+    }
     const pk = e.target.closest("[data-ncpick]");
     if (pk) pickExisting(o, pk.dataset.ncpick);
   });

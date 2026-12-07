@@ -22,10 +22,13 @@ let focused = null;      // champ qui avait le curseur
  * @param {boolean} [o.locked] trop de liens pour être modifiés ici (lecture seule)
  * @param {(id:string) => void} o.onAdd
  * @param {(id:string) => void} o.onRemove
+ * @param {(texte:string) => void} [o.onCreate] facultatif (07/12/2026) : quand la saisie ne correspond exactement à
+ *   aucun élément proposé, la liste offre en dernier « Créer … » (Entrée le choisit si rien d'autre n'est proposé)
+ * @param {(texte:string) => string} [o.createLabel] libellé de cette entrée, par défaut « Créer « texte » »
  */
 export function jetonsHTML(o) {
   bind();
-  REG.set(o.id, { choices: o.choices || [], items: o.items || [], onAdd: o.onAdd, onRemove: o.onRemove, busy: !!o.busy });
+  REG.set(o.id, { choices: o.choices || [], items: o.items || [], onAdd: o.onAdd, onRemove: o.onRemove, onCreate: o.onCreate, createLabel: o.createLabel, busy: !!o.busy });
   const ro = o.locked || !o.onAdd;
   const toks = (o.items || []).map((x) => tok(x, !!o.locked, !!o.busy)).join("");
   const ph = o.placeholder || "Chercher…";
@@ -58,7 +61,11 @@ function search(p, r) {
   if (!q) { list.hidden = true; inp.setAttribute("aria-expanded", "false"); return; }
   const have = new Set(r.items.map((x) => x.id));
   const found = r.choices.filter((c) => !have.has(c.id) && nrm(String(c.nom || "")).includes(q)).slice(0, 8);
-  list.innerHTML = found.map((c, i) => `<button type="button" role="option" data-pkadd="${esc(c.id)}" ${i === 0 ? 'aria-selected="true"' : ""}><span>${esc(String(c.nom).trim())}</span>${c.sub ? `<span class="small muted">${esc(c.sub)}</span>` : ""}</button>`).join("")
+  // Création à la volée (07/12/2026) : proposée en dernier quand aucun élément ne porte exactement ce nom.
+  const texte = inp.value.trim().replace(/\s+/g, " ");
+  const exact = r.choices.some((c) => nrm(String(c.nom || "").trim()) === q);
+  const cree = r.onCreate && !exact ? `<button type="button" role="option" class="pk-new" data-pkcreate="1" ${found.length ? "" : 'aria-selected="true"'}><span>${esc(r.createLabel ? r.createLabel(texte) : `Créer « ${texte} »`)}</span></button>` : "";
+  list.innerHTML = (found.map((c, i) => `<button type="button" role="option" data-pkadd="${esc(c.id)}" ${i === 0 ? 'aria-selected="true"' : ""}><span>${esc(String(c.nom).trim())}</span>${c.sub ? `<span class="small muted">${esc(c.sub)}</span>` : ""}</button>`).join("") + cree)
     || `<p class="small muted" style="padding:8px">Aucun résultat</p>`;
   list.hidden = false; inp.setAttribute("aria-expanded", "true");
   list.scrollIntoView({ block: "nearest" });
@@ -70,6 +77,15 @@ function closeAll(except) {
 
 /** Remet le curseur dans le champ après le nouveau rendu de la fiche. */
 function refocus(id) { setTimeout(() => document.getElementById(id)?.querySelector("input:not([disabled])")?.focus(), 0); }
+
+/** Création à la volée : le texte saisi est confié à la vue (onCreate), qui crée puis ajoute le jeton. */
+async function create(p, r) {
+  if (r.busy || !r.onCreate) return;
+  const inp = p.querySelector("input"), texte = (inp?.value || "").trim().replace(/\s+/g, " ");
+  if (!texte) return;
+  p.querySelector(".pk-list").hidden = true;
+  await run(p, r, r.onCreate, texte);
+}
 
 async function run(p, r, fn, id) {
   if (r.busy || !fn) return;
@@ -90,6 +106,7 @@ function bind() {
     if (!p || !r) { focused = null; return; }
     const add = e.target.closest("[data-pkadd]");
     if (add) { e.preventDefault(); run(p, r, r.onAdd, add.dataset.pkadd); return; }
+    if (e.target.closest("[data-pkcreate]")) { e.preventDefault(); create(p, r); return; }
     const rm = e.target.closest("[data-pkrm]");
     if (rm) { e.preventDefault(); run(p, r, r.onRemove, rm.dataset.pkrm); return; }
     if (e.target.classList?.contains("pk-box")) p.querySelector("input")?.focus();
@@ -99,12 +116,12 @@ function bind() {
     if (!p || !r) return;
     const inp = p.querySelector("input"), list = p.querySelector(".pk-list");
     if (e.target === inp) {
-      if (e.key === "Enter") { e.preventDefault(); const first = list.hidden ? null : list.querySelector("[data-pkadd]"); if (first) run(p, r, r.onAdd, first.dataset.pkadd); }
+      if (e.key === "Enter") { e.preventDefault(); const first = list.hidden ? null : list.querySelector("[data-pkadd]"); if (first) run(p, r, r.onAdd, first.dataset.pkadd); else if (!list.hidden && list.querySelector("[data-pkcreate]")) create(p, r); }
       else if (e.key === "Backspace" && !inp.value && r.items.length) { e.preventDefault(); run(p, r, r.onRemove, r.items[r.items.length - 1].id); }
       else if (e.key === "Escape" && !list.hidden) { e.stopPropagation(); list.hidden = true; }
-      else if (e.key === "ArrowDown" && !list.hidden) { e.preventDefault(); list.querySelector("[data-pkadd]")?.focus(); }
+      else if (e.key === "ArrowDown" && !list.hidden) { e.preventDefault(); list.querySelector("[data-pkadd],[data-pkcreate]")?.focus(); }
     } else if (e.target.closest(".pk-list")) {
-      const opts = [...list.querySelectorAll("[data-pkadd]")], i = opts.indexOf(e.target);
+      const opts = [...list.querySelectorAll("[data-pkadd],[data-pkcreate]")], i = opts.indexOf(e.target);
       if (e.key === "ArrowDown") { e.preventDefault(); opts[Math.min(i + 1, opts.length - 1)]?.focus(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? opts[i - 1] : inp).focus(); }
       else if (e.key === "Escape") { e.stopPropagation(); list.hidden = true; inp.focus(); }

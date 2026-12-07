@@ -2,7 +2,7 @@
 // prochaine action, effort commercial 2027), tableau par étape avec glisser-déposer, liste, et fiche piste
 // plein écran. Les chiffres viennent de la fonction pistes : la pondération est celle des formules Notion.
 import { croixAnnuler } from "./annuler.js";
-import { pistesApi, todoApi, projetsIndex } from "./api.js";
+import { pistesApi, todoApi, projetsIndex, contactsApi } from "./api.js";
 import { contactIndex, invalidateACreer, refreshContacts } from "./contacts.js";
 import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox, parcCard, setParcours, P_ACT, optOf, pCol, pLab, isPers } from "./reseau.js";
 import { lignesHTML, bindLignes, liens, doublons, viaDe } from "./pipeline.js";
@@ -114,14 +114,19 @@ export async function pisteIndex() {
 
 // ---------------- Libellés et pastilles ----------------
 
-/** Libellé Notion sans l'emoji de tête (« 🔁Qualification » → « Qualification »). */
-export const lab = (v) => (v == null ? "" : String(v).replace(/^[^\p{L}\p{N}]+/u, "").trim());
+/**
+ * Libellé Notion sans l'emoji de tête (« 🔁Qualification » → « Qualification »). Une option faite seulement
+ * d'émojis (« ⭐⭐ ») garde sa valeur brute plutôt qu'un libellé vide (07/12/2026).
+ */
+export const lab = (v) => { if (v == null) return ""; const s = String(v).trim(); return s.replace(/^[^\p{L}\p{N}]+/u, "").trim() || s; };
 const ST_COL = ["#bfbfbf", "#9aa5a3", "#6fb8b2", "#3d9e97", "#008078", "#006b64"];
 const stCol = (e) => { const i = S.etapes.indexOf(e); return i < 0 ? "#9aa5a3" : ST_COL[Math.min(i, ST_COL.length - 1)]; };
 const stChip = (e) => e ? `<span class="chip"><i class="dot" style="background:${stCol(e)}"></i>${esc(lab(e))}</span>` : `<span class="chip dash">Étape absente</span>`;
 const ISS_CL = { "En cours": "st-encours", "Gagné": "c-good", "Perdu": "c-crit", "Pas de réponse": "", "Partenaire": "st-termine", "Pas maintenant": "st-attente", "Nurturing": "st-relire" };
 const issChip = (i, always = false) => i && (always || lab(i) !== "En cours") ? `<span class="chip ${ISS_CL[lab(i)] ?? ""}">${esc(lab(i))}</span>` : "";
 const starsN = (p) => !p ? null : /🧊/u.test(p) ? 0 : ((String(p).match(/⭐/gu) || []).length || null);
+/** Libellé lisible d'une option de priorité, commun à Nouvelle piste et à la fiche (★, ★★, ★★★, Froide). */
+const prioLab = (x) => { const n = starsN(x); return n == null ? lab(x) : n === 0 ? "Froide" : "★".repeat(n); };
 const stars = (p) => { const n = starsN(p); return n == null ? "" : n === 0 ? `<span class="chip st-encours" title="Priorité froide">Froide</span>` : `<span class="stars" title="Priorité ${n} sur 3">${"★".repeat(n)}${"☆".repeat(3 - n)}</span>`; };
 const j1 = (x) => x == null ? "–" : `${String(Math.round(x * 10) / 10).replace(".", ",")} j`;
 const eur = (x) => x == null ? "–" : `${Math.round(x).toLocaleString("fr-FR")} €`;
@@ -393,6 +398,9 @@ function renderDrawer() {
 // Reprise du formulaire de l'artefact (new-piste) : nom, étape, priorité, origine, contacts, projet. La prochaine
 // action n'est pas écrite sur la piste (règle du 26/11) : « Première action » crée une tâche TO DO liée.
 // Les pistes proches sont cherchées pendant la saisie et redemandées par la fonction avant de créer.
+// Contact absent (07/12/2026) : « Créer le contact « X » » en fin de liste crée tout de suite dans Notion une fiche
+// Personne à ce seul nom (POST /contacts, doublons proches proposés d'abord), puis l'ajoute aux contacts de la piste
+// en cours de saisie. La piste n'est créée qu'au clic sur « Créer la piste ».
 
 async function openNewPiste(contactId) {
   S.open = { id: "new", isNew: true, contact: contactId, f: { nom: "", etape: "", prio: "", tag: "", contacts: contactId ? [contactId] : [], projets: [], action: "", ech: "", parcours: true },
@@ -426,7 +434,7 @@ const pName = (o, id) => String((o.projets || []).find((p) => p.id === id)?.nom 
 function renderNew(o) {
   ficheTop({ kind: "Nouvelle piste", url: null, side: false });
   const f = o.f, sc = o.schema, dis = o.busy ? "disabled" : "";
-  const opt = (list, cur, empty) => `${empty != null ? `<option value="">${esc(empty)}</option>` : ""}${(list || []).map((x) => `<option value="${esc(x)}" ${x === cur ? "selected" : ""}>${esc(lab(x))}</option>`).join("")}`;
+  const opt = (list, cur, empty, l = lab) => `${empty != null ? `<option value="">${esc(empty)}</option>` : ""}${(list || []).map((x) => `<option value="${esc(x)}" ${x === cur ? "selected" : ""}>${esc(l(x) || x)}</option>`).join("")}`;
   const d = o.doublons;
   const dbl = d && d.length ? `<div class="dbl wide"><b>${d.length} piste${d.length > 1 ? "s" : ""} proche${d.length > 1 ? "s" : ""} dans Notion</b><p class="small" style="margin:4px 0 8px">Vérifie avant de créer une seconde piste.</p>
       <div class="list">${d.map((x) => `<div class="row"><div class="rm"><div class="rt">${esc(x.nom)}</div><div class="rs">${esc([lab(x.etape), lab(x.issue), x.raison].filter(Boolean).join(" · "))}</div></div>
@@ -440,15 +448,17 @@ function renderNew(o) {
     ${!sc ? `<p class="empty">${o.err ? "" : "Chargement des champs…"}</p>` : `<form class="form" id="np-form" onsubmit="return false">
       <div class="fld wide"><label for="np-n">Nom</label><input id="np-n" data-np="nom" value="${esc(f.nom)}" required autocomplete="off" placeholder="Structure ou personne, sujet" ${dis}></div>
       <div class="fld"><label for="np-st">Étape${og("pistes", "Status")}</label><select class="sel" id="np-st" data-np="etape" ${dis}>${opt(sc.etapes, f.etape)}</select></div>
-      <div class="fld"><label for="np-prio">Priorité${og("pistes", "Prio")}</label><select class="sel" id="np-prio" data-np="prio" ${dis}>${opt(sc.editable?.Prio?.options, f.prio, "Non renseignée")}</select></div>
+      <div class="fld"><label for="np-prio">Priorité${og("pistes", "Prio")}</label><select class="sel" id="np-prio" data-np="prio" ${dis}>${opt(sc.editable?.Prio?.options, f.prio, "Non renseignée", prioLab)}</select></div>
       <div class="fld"><label for="np-tag">Origine${og("pistes", "Tags")}</label><select class="sel" id="np-tag" data-np="tag" ${dis}>${opt(sc.origines, f.tag, "Non renseignée")}</select></div>
       <div class="fld wide"><span class="lb">Contacts${og("pistes", "👱‍♀️ Contacts")}</span>${jetonsHTML({
-        id: "np-c", label: "Contacts de la nouvelle piste", placeholder: "Ajouter un contact", busy: o.busy,
+        id: "np-c", label: "Contacts de la nouvelle piste", placeholder: "Ajouter un contact", busy: o.busy || !!o.cCree,
         items: f.contacts.map((id) => ({ id, nom: cName(o, id), href: `#/contacts/${id}` })),
         choices: (o.contactsList || []).map((c) => ({ id: c.id, nom: String(c.nom).trim(), sub: c.type && c.type !== "Personne" ? c.type : "" })),
         onAdd: (id) => { if (f.contacts.length < 10 && !f.contacts.includes(id)) f.contacts.push(id); renderDrawer(); watchPisteDoublons(o); },
         onRemove: (id) => { f.contacts = f.contacts.filter((x) => x !== id); renderDrawer(); watchPisteDoublons(o); },
-      })}</div>
+        onCreate: f.contacts.length < 10 ? (texte) => creerContactPiste(o, texte, false) : undefined,
+        createLabel: (texte) => `Créer le contact « ${texte} »`,
+      })}${o.cCree ? `<span class="small muted" aria-live="polite">Création de « ${esc(o.cCree)} » dans Notion…</span>` : ""}${contactDbl(o)}</div>
       <div class="fld wide"><span class="lb">Projet${og("pistes", "Projets")}</span>${jetonsHTML({
         id: "np-pj", label: "Projet de la nouvelle piste", placeholder: "Rattacher à un projet (facultatif)", busy: o.busy,
         items: f.projets.map((id) => ({ id, nom: pName(o, id), href: `#/projets/${id}`, icon: "folder", cls: "pj" })),
@@ -463,6 +473,43 @@ function renderNew(o) {
       ${dbl}
       <div class="mfoot wide"><a class="btn sm" href="${o.contact ? `#/contacts/${o.contact}` : "#/pistes"}">Annuler</a><button class="btn sm pri" type="button" data-npact="create" ${dis}>${o.busy ? "Création dans Notion…" : "Créer la piste"}</button></div></form>
       <p class="small muted" style="margin-top:10px">Piste créée « en cours », nature « Piste ». Seules les propriétés et options existantes de Notion sont utilisées. Les pistes proches (nom, ou piste ouverte avec le même contact) sont cherchées pendant la saisie.</p>`}`);
+}
+
+/** Contacts au nom proche du contact à créer : en prendre un, ou créer quand même (07/12/2026). */
+function contactDbl(o) {
+  const d = o.cDoublons; if (!d?.list?.length) return "";
+  const dis = o.busy || o.cCree ? "disabled" : "";
+  return `<div class="dbl" style="margin-top:8px"><b>${d.list.length} contact${d.list.length > 1 ? "s" : ""} au nom proche de « ${esc(d.texte)} » dans Notion</b><p class="small" style="margin:4px 0 8px">Prends-en un plutôt que de créer une seconde fiche.</p>
+    <div class="list">${d.list.map((x) => `<div class="row"><div class="rm"><div class="rt">${esc(x.nom)}</div><div class="rs">${esc([x.type, x.position, x.raison].filter(Boolean).join(" · "))}</div></div>
+      <div class="rr"><button class="btn sm pri" type="button" data-npcpick="${esc(x.id)}" data-npcnom="${esc(x.nom)}" data-npctype="${esc(x.type || "")}" ${dis}>Prendre celui-ci</button></div></div>`).join("")}</div>
+    <p class="small" style="margin-top:8px">Aucun ne convient. <button class="btn sm" type="button" data-npact="c-force" ${dis}>Créer quand même</button> <button class="btn sm" type="button" data-npact="c-non" ${dis}>Annuler</button></p></div>`;
+}
+
+/** Ajoute un contact aux contacts de la piste en cours de saisie (et à la liste des choix s'il y manque). */
+function ajouterContact(o, c) {
+  if (!(o.contactsList || []).some((x) => x.id === c.id)) o.contactsList = [...(o.contactsList || []), c];
+  if (o.f.contacts.length < 10 && !o.f.contacts.includes(c.id)) o.f.contacts.push(c.id);
+}
+
+/** Crée dans Notion un contact Personne à ce seul nom, puis l'ajoute à la piste en cours de saisie. */
+async function creerContactPiste(o, texte, force) {
+  if (o.cCree || !texte) return;
+  o.cCree = texte; o.err = null; renderDrawer();
+  try {
+    const r = await contactsApi.create({ "Nom": texte, "Type": "Personne" }, { confirmerDoublon: force });
+    if (S.open !== o) return;
+    o.cDoublons = null;
+    ajouterContact(o, { id: r.contact.id, nom: r.contact.nom || texte, type: "Personne" });
+    toast(`Contact « ${r.contact.nom || texte} » créé dans Notion. Complète-le depuis sa fiche.`);
+    refreshContacts(); invalidateACreer();
+    watchPisteDoublons(o);
+  } catch (e) {
+    if (S.open !== o) return;
+    if (e.code === "doublon") o.cDoublons = { texte, list: e.details?.doublons || [] };
+    else o.err = `Le contact « ${texte} » n'a pas été créé. ${e.message}`;
+  } finally {
+    if (S.open === o) { o.cCree = null; renderDrawer(); }
+  }
 }
 
 let npTimer = null;
@@ -522,7 +569,7 @@ function band(o, p) {
   const ed = o.editable || {}, ready = !!(o.values && !p.partial);
   const can = (k) => ready && !!ed[k];
   const busy = (k) => S.busy.has("f:" + k);
-  const opts = (k, empty) => ppOpts([...(empty ? [["", empty]] : []), ...(ed[k]?.options || []).map((x) => [x, lab(x) || x])], o.values?.[k] ?? "");
+  const opts = (k, empty) => ppOpts([...(empty ? [["", empty]] : []), ...(ed[k]?.options || []).map((x) => [x, (k === "Prio" ? prioLab(x) : lab(x)) || x])], o.values?.[k] ?? "");
   const n = starsN(p.prio);
   const prioShown = n == null ? "+ Priorité" : n === 0 ? "Froide" : "★".repeat(n) + "☆".repeat(3 - n);
   const last = p.dernierContact || p.echanges?.[0]?.date || p.derniereInteraction;
@@ -733,6 +780,10 @@ export function bindPistesDrawerEvents(root) {
     const o = newOpen(); if (!o) return;
     const a = e.target.closest("[data-npact]")?.dataset.npact;
     if (a === "create" || a === "force") createPiste(o, a === "force");
+    if (a === "c-force" && o.cDoublons) creerContactPiste(o, o.cDoublons.texte, true);
+    if (a === "c-non") { o.cDoublons = null; renderDrawer(); }
+    const pk = e.target.closest("[data-npcpick]");
+    if (pk) { ajouterContact(o, { id: pk.dataset.npcpick, nom: pk.dataset.npcnom, type: pk.dataset.npctype || "Personne" }); o.cDoublons = null; renderDrawer(); watchPisteDoublons(o); }
   });
   root.addEventListener("keydown", (e) => {
     const o = newOpen(); if (!o || e.key !== "Enter" || !e.target.dataset?.np || e.target.tagName !== "INPUT" || e.target.type === "checkbox") return;

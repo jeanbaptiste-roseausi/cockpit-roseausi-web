@@ -866,6 +866,9 @@ a.arow:hover .an { color: var(--teal-strong); }
 .pk-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow); z-index: 25; max-height: 240px; overflow: auto; padding: 4px; }
 .pk-list button { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; width: 100%; border: 0; background: transparent; text-align: left; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 14px; color: var(--ink); }
 .pk-list button:hover, .pk-list button:focus-visible, .pk-list button[aria-selected="true"] { background: var(--teal-25); }
+.pk-list button.pk-new { color: var(--teal-strong); font-weight: 600; }
+.pk-list button + button.pk-new { border-top: 1px dashed var(--line); border-radius: 0 0 8px 8px; }
+.fld .nc-hint { color: var(--teal-strong); }
 @media (pointer: coarse) { .tok-x { width: 32px; height: 32px; } .tok-l { padding-top: 7px; padding-bottom: 7px; } .tok-l .ext { display: none; } }
 #toast.undo { pointer-events: auto; display: flex; align-items: center; gap: 14px; width: max-content; }
 #toast.undo button { appearance: none; border: 0; background: transparent; color: var(--on-teal); font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 4px 2px; }

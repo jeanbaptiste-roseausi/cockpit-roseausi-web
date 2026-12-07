@@ -102,7 +102,7 @@ export const contactsApi = {
   echanges: (id) => call("contacts", `/${id}/echanges`),
   memoire: (id, frais = false) => call("contacts", `/${id}/memoire${frais ? "?frais=1" : ""}`),
   memoireBloc: (id, bloc) => call("contacts", `/${id}/memoire/${bloc}`),
-  create: (values, { piste = null, confirmerDoublon = false } = {}) => call("contacts", "", { method: "POST", body: { values, ...(piste ? { piste } : {}), confirmerDoublon } }),
+  create: (values, { piste = null, confirmerDoublon = false, confirmerDoublonOrganisation = false } = {}) => call("contacts", "", { method: "POST", body: { values, ...(piste ? { piste } : {}), confirmerDoublon, ...(confirmerDoublonOrganisation ? { confirmerDoublonOrganisation } : {}) } }),
   update: (id, changes, avant) => call("contacts", `/${id}`, { method: "PATCH", body: { changes, ...(avant ? { avant } : {}) } }),
 };
 
