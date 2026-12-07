@@ -121,6 +121,8 @@ export const projetsApi = {
   list: () => call("projets"),
   get: (id) => call("projets", `/${id}`),
   update: (id, changes, avant) => call("projets", `/${id}`, { method: "PATCH", body: { changes, ...(avant ? { avant } : {}) } }),
+  // Couleurs des projets (07/12/2026) : celles qui manquent sont attribuées et écrites dans Notion, puis toutes rendues.
+  couleurs: () => call("projets", "/couleurs", { method: "POST", body: {} }),
 };
 
 // Lot 2 : pistes (base Pistes/Opportunités) et réseau (parcours et mises en lien, base Contacts).
@@ -226,7 +228,8 @@ export const googleAuthApi = {
 };
 export const googleApi = {
   // jours (07/12/2026) : 3 par défaut (Ma journée), 14 pour « À venir » du Journal. Agenda principal et agenda P&C.
-  agenda: (frais = false, jours = null) => { const q = [jours ? `jours=${jours}` : "", frais ? "frais=1" : ""].filter(Boolean).join("&"); return call("google", `/agenda${q ? "?" + q : ""}`); },
+  // du (07/12/2026, écran Agenda) : premier jour lu, AAAA-MM-JJ (aujourd'hui par défaut, 8 semaines autour au plus).
+  agenda: (frais = false, jours = null, du = null) => { const q = [du ? `du=${du}` : "", jours ? `jours=${jours}` : "", frais ? "frais=1" : ""].filter(Boolean).join("&"); return call("google", `/agenda${q ? "?" + q : ""}`); },
   aTraiter: (frais = false) => call("google", `/a-traiter${frais ? "?frais=1" : ""}`),
   contact: (id) => call("google", `/echanges?contact=${encodeURIComponent(id)}`),
   journal: (depuis) => call("google", `/echanges${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`),

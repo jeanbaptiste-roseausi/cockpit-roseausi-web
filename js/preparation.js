@@ -35,10 +35,14 @@ export function suivrePrepas(f) { P.abonnes.add(f); }
 
 /** Carte Prépa d'un rendez-vous : même jour (Paris), heure à moins de 90 minutes ou même titre. */
 export function prepaDuRdv(r) {
-  if (!P.liste || !r?.debut) return null;
+  return P.liste ? prepaParmi(r, P.liste) : null;
+}
+/** Même règle sur une liste de cartes donnée (écran Agenda, 07/12/2026 : cartes de la semaine affichée). */
+export function prepaParmi(r, liste) {
+  if (!r?.debut || !liste?.length) return null;
   const j = jourParis(r.debut), t = Date.parse(r.debut), titre = nrm(r.titre || "").trim();
-  return P.liste.find((p) => p.date && jourParis(p.date) === j
-    && ((/T/.test(p.date) && Math.abs(Date.parse(p.date) - t) < ECART_MS) || (titre && nrm(p.titre).trim() === titre))) || null;
+  return liste.find((p) => p.date && jourParis(p.date) === j
+    && ((/T/.test(p.date) && /T/.test(r.debut) && Math.abs(Date.parse(p.date) - t) < ECART_MS) || (titre && nrm(p.titre).trim() === titre))) || null;
 }
 
 // ---------------- Boutons ----------------

@@ -1443,3 +1443,46 @@ body.prep-on { overflow: hidden; }
 [data-avenir] .row.avr .rm { min-width: 0; }
 [data-avenir] .row.avr .rt { overflow-wrap: anywhere; }
 [data-avenir] .lane:first-of-type { margin-top: 4px; }
+
+/* Couleur propre à chaque projet (07/12/2026, web/js/couleurs.js) : liseré --pjc, fond teinté --pjc-bg, texte à l'encre
+   du thème. Teintes choisies pour un contraste d'au moins 4,5 entre l'encre et le fond, en clair comme en sombre. */
+.pjc-blue { --pjc: #2f6fa8; --pjc-bg: #e3eef9; }
+.pjc-green { --pjc: #4f7a3a; --pjc-bg: #e7f1df; }
+.pjc-purple { --pjc: #6b5bb5; --pjc-bg: #ece8fa; }
+.pjc-orange { --pjc: #b8640c; --pjc-bg: #fcebd7; }
+.pjc-pink { --pjc: #b24d7a; --pjc-bg: #f9e3ed; }
+.pjc-red { --pjc: #b8433a; --pjc-bg: #f9e2df; }
+.pjc-yellow { --pjc: #8a7000; --pjc-bg: #faf1c8; }
+.pjc-brown { --pjc: #8a5a3b; --pjc-bg: #f1e6dd; }
+.pjc-gray { --pjc: #66706e; --pjc-bg: #eceeee; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pjc-blue { --pjc: #7fb3ea; --pjc-bg: #172a3d; }
+  :root:not([data-theme="light"]) .pjc-green { --pjc: #8cc775; --pjc-bg: #1b2e16; }
+  :root:not([data-theme="light"]) .pjc-purple { --pjc: #b5a6f2; --pjc-bg: #262041; }
+  :root:not([data-theme="light"]) .pjc-orange { --pjc: #f0a95a; --pjc-bg: #3a2712; }
+  :root:not([data-theme="light"]) .pjc-pink { --pjc: #ef93bb; --pjc-bg: #3a1b29; }
+  :root:not([data-theme="light"]) .pjc-red { --pjc: #ff8a7e; --pjc-bg: #3b1a17; }
+  :root:not([data-theme="light"]) .pjc-yellow { --pjc: #e8cc5a; --pjc-bg: #352d0c; }
+  :root:not([data-theme="light"]) .pjc-brown { --pjc: #d0a07e; --pjc-bg: #33251b; }
+  :root:not([data-theme="light"]) .pjc-gray { --pjc: #a9b4b2; --pjc-bg: #222b2a; }
+}
+:root[data-theme="dark"] .pjc-blue { --pjc: #7fb3ea; --pjc-bg: #172a3d; }
+:root[data-theme="dark"] .pjc-green { --pjc: #8cc775; --pjc-bg: #1b2e16; }
+:root[data-theme="dark"] .pjc-purple { --pjc: #b5a6f2; --pjc-bg: #262041; }
+:root[data-theme="dark"] .pjc-orange { --pjc: #f0a95a; --pjc-bg: #3a2712; }
+:root[data-theme="dark"] .pjc-pink { --pjc: #ef93bb; --pjc-bg: #3a1b29; }
+:root[data-theme="dark"] .pjc-red { --pjc: #ff8a7e; --pjc-bg: #3b1a17; }
+:root[data-theme="dark"] .pjc-yellow { --pjc: #e8cc5a; --pjc-bg: #352d0c; }
+:root[data-theme="dark"] .pjc-brown { --pjc: #d0a07e; --pjc-bg: #33251b; }
+:root[data-theme="dark"] .pjc-gray { --pjc: #a9b4b2; --pjc-bg: #222b2a; }
+.pjdot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--pjc); flex: none; vertical-align: middle; }
+.chip .pjdot { margin-right: 2px; }
+.ev.pjc { background: var(--pjc-bg); border-left-color: var(--pjc); }
+.ev.pjc.call, .ev.pjc.none { border-color: var(--pjc); }
+.row.pjc { box-shadow: inset 4px 0 0 var(--pjc); padding-left: 12px; }
+/* Écran Agenda : rendez-vous de l'agenda dans la grille de la semaine (07/12/2026). */
+.ev.agd { border-left-style: solid; }
+.ev.agd:not(.pjc) { background: var(--surface-alt); border: 1.5px solid var(--line-strong); border-left: 4px solid var(--teal); }
+.ev .evtag { display: inline-block; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 8px; margin-right: 3px; background: var(--surface); color: var(--teal-strong); }
+.ev .evtag.pc { color: var(--st-violet); }
+button.ev { font: inherit; text-align: left; }

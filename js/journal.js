@@ -1,13 +1,16 @@
-// Vue « Journal » (lot 5a, 26/11/2026) : entrées du Journal de bord du miroir, par semaine ou en calendrier,
+// Écran « Agenda » (ex-Journal, renommé le 07/12/2026 ; l'adresse #/journal et l'identifiant « journal » restent,
+// avec le fil d'agent de l'écran). Ouvert sur la vue Semaine : entrées du Journal de bord du miroir et rendez-vous des
+// agendas principal et P&C, colorés à la couleur de leur projet (couleurs.js). Vue Liste : entrées par semaine,
 // reliées aux contacts, pistes et projets. Fiche d'une entrée plein écran, onglets de l'artefact : Synthèse,
 // Compte rendu (corps de la page Notion, lu à la demande, 26/11/2026), Actions issues, Projet et initiative.
 import { croixAnnuler } from "./annuler.js";
-import { journalApi, googleApi } from "./api.js";
+import { journalApi, googleApi, projetsApi } from "./api.js";
 import { interRow } from "./journee.js";
 import { jetonsHTML } from "./jetons.js";
 import { gread, gstate, gsrc, filRow, jourLabel, agendaChip, agendasNonLus } from "./google.js";
 import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
-import { attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, suivrePrepas } from "./preparation.js";
+import { attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, prepaParmi, suivrePrepas } from "./preparation.js";
+import { classeCouleur, couleurDe, retenirCouleurs } from "./couleurs.js";
 import { ppTxt, ppLink, ppBtn, ppBand, saFold } from "./props.js";
 import { setTaskEtat } from "./todo.js";
 import { $, esc, ic, nrm, fd, toast, toastUndo, setDrawerOwner, ownsDrawer, ficheTop, renderSide, sideHTML, ficheTabs, etatChip, taSpan, chip, syncOf, syncSpan, staleBanner, isDone } from "./ui.js";
@@ -23,26 +26,40 @@ const parseD = (s) => new Date(/T/.test(s) ? s : s + "T00:00:00");
 const kindOf = (f) => /atelier/i.test(f || "") ? "atelier" : /r[ée]union/i.test(f || "") ? "reunion" : /call|appel/i.test(f || "") ? "call" : null;
 const mobile = () => window.matchMedia("(max-width: 900px)").matches;
 
-const S = { data: null, error: null, loading: false, f: { vue: "liste", fmt: "", lien: "", q: "", wk: "", src: "" }, open: null, busy: false };
+// Vue Semaine par défaut (07/12/2026). Le choix Liste reste le temps de la session (état du module, non enregistré).
+const S = { data: null, error: null, loading: false, f: { vue: "semaine", fmt: "", lien: "", q: "", wk: "", src: "" }, open: null, busy: false, couleursDemandees: false };
 let host = null, drawerHost = null;
 
 export const journalView = {
   id: "journal",
-  label: "Journal",
-  short: "Journal",
-  icon: "book",
+  label: "Agenda",
+  short: "Agenda",
+  icon: "cal",
   async mount(container, drawer) { host = container; drawerHost = drawer; suivrePrepas(() => { if (host?.isConnected) render(); }); chargerPrepas(); render(); await load(!!S.data); },
   open: openEntree,
   close: () => { S.open = null; },
-  reload: async () => { gread("journal-gmail", () => googleApi.journal(), render, { frais: true }); gread(CLE_AVENIR, lireAvenir, render, { frais: true }); chargerPrepas(true); await load(true); if (S.open) openEntree(S.open.id, true); },
+  reload: async () => { gread("journal-gmail", () => googleApi.journal(), render, { frais: true }); gread(CLE_AVENIR, lireAvenir, render, { frais: true }); if (S.f.vue === "semaine") lireSemaine(lundiAffiche(), true); chargerPrepas(true); await load(true); if (S.open) openEntree(S.open.id, true); },
 };
 
 async function load(silent = false) {
   if (S.loading) return;
   S.loading = true; if (!silent) { S.error = null; render(); }
-  try { S.data = await journalApi.list(); S.error = null; }
+  try { S.data = await journalApi.list(); S.error = null; couleurs(); }
   catch (e) { if (!silent || !S.data) S.error = e.message; else toast(e.message, "err"); }
   finally { S.loading = false; render(); }
+}
+
+/**
+ * Couleurs des projets (07/12/2026) : lues avec les choix de rattachement. Si un projet ouvert n'en a pas encore, la
+ * fonction projets lui donne la première couleur libre (écrite dans Notion), une fois par session.
+ */
+function couleurs() {
+  const pr = S.data?.choix?.projets || [];
+  retenirCouleurs(pr.filter((p) => p.couleur).map((p) => ({ id: p.id, couleur: p.couleur })));
+  const manque = pr.some((p) => "couleur" in p && !p.couleur && !["Terminé", "Annulé"].includes(p.etat || ""));
+  if (!manque || S.couleursDemandees) return;
+  S.couleursDemandees = true;
+  projetsApi.couleurs().then((r) => { retenirCouleurs(r.couleurs || {}); if (host?.isConnected) render(); }).catch(() => { /* sans couleur, l'écran reste lisible */ });
 }
 
 function filtered() {
@@ -81,7 +98,7 @@ function render() {
   const intro = `<div class="seg" role="group" aria-label="Source" style="margin:-4px 0 10px">${seg("src", "", "Tout")}${seg("src", "journal", "Journal de bord")}${seg("src", "gmail", ic("mail", "ic-sm") + " Gmail")}</div>
     ${f.src === "gmail" ? "" : `<p class="small muted" style="margin:-4px 0 10px">${list.length} entrée${list.length > 1 ? "s" : ""} du Journal de bord depuis le ${esc(fd(d.depuis))}. ${esc(d.exclus)} ${syncSpan(syncOf(d), true)}${S.loading ? ", mise à jour…" : ""}.</p>`}${gline}`;
   const active = document.activeElement?.id, pos = document.activeElement?.selectionStart;
-  host.innerHTML = head + staleBanner(syncOf(d)) + intro + (f.vue === "liste" && f.src !== "gmail" ? aVenir() : "") + (f.vue === "semaine" ? week(list) : weeks(list));
+  host.innerHTML = head + staleBanner(syncOf(d)) + intro + (f.vue === "liste" && f.src !== "gmail" ? aVenir() : "") + (f.vue === "semaine" ? week(f.src === "gmail" ? [] : list) : weeks(list));
   if (active === "jf-q") { const i = $("#jf-q", host); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
 }
 
@@ -111,26 +128,28 @@ function aVenir() {
   const jours = new Map();
   for (const x of tout) { const k = x.jour || ""; if (!jours.has(k)) jours.set(k, []); jours.get(k).push(x); }
   const titreJour = (j) => !j ? "Sans date" : j < today ? `${fd(j)}, pas encore tenue` : jourLabel(j, today);
-  const corps = [...jours].map(([j, l]) => `<h3 class="lane">${esc(titreJour(j))} <small>${l.length}</small></h3><div class="list">${l.map((x) => x.carte ? prepaRow(x.p) : evRow(x.r, x.p)).join("")}</div>`).join("");
+  // Couleur du projet (07/12/2026) : liseré de la ligne, carte d'abord, puis fiches reliées à l'événement.
+  const cl = (x) => classeCouleur(couleurDe([...(x.p?.projets || []), ...(x.r ? projetsRdv(x.r) : [])]));
+  const corps = [...jours].map(([j, l]) => `<h3 class="lane">${esc(titreJour(j))} <small>${l.length}</small></h3><div class="list">${l.map((x) => x.carte ? prepaRow(x.p, cl(x)) : evRow(x.r, x.p, cl(x))).join("")}</div>`).join("");
   const note = etat ? `<div style="margin:6px 0">${etat}</div>` : "";
   const src = ag.data ? `<p class="small muted" style="margin:2px 0 6px">Agenda principal et agenda Passerelles et Compétences, sur ${JOURS_AVENIR} jours. ${gsrc(ag.data)}</p>${agendasNonLus(ag.data)}` : "";
   return `<div class="card" data-avenir><div class="wk">À venir · ${tout.length}</div>${src}${note}${corps || (ag.data ? `<p class="empty">Aucun événement à venir${q ? " pour ce filtre" : ""}.</p>` : "")}</div>`;
 }
 /** Événement d'agenda : heure, titre, puce P&C, fiches reliées, « À préparer » ou « Prépa ». */
-function evRow(r, p) {
+function evRow(r, p, cl = "") {
   const h = r.journee ? "Journée" : hmParis(r.debut);
   const chips = `${agendaChip(r)}${r.fiches.map((f) => `<span class="chip ${f.base === "projets" ? "pj" : f.base === "pistes" ? "pi" : ""}">${ic(f.base === "projets" ? "folder" : f.base === "pistes" ? "target" : "users", "ic-sm")}${esc(f.nom)}</span>`).join("")}${p ? `<span class="chip prepa">Prépa</span>` : `<span class="chip st-attente">À préparer</span>`}`;
   const inner = `<span class="rdv-h">${esc(h)}</span><div class="rm"><div class="rt">${esc(r.titre)}</div><div class="chips" style="margin-top:6px">${chips}</div></div>`;
-  if (p) return `<a class="row rdv avr" href="#/journal/${esc(p.id)}" data-avenir-ev="${esc(r.id)}" data-prepa-row="${esc(p.id)}">${inner}</a>`;
+  if (p) return `<a class="row rdv avr ${cl}" href="#/journal/${esc(p.id)}" data-avenir-ev="${esc(r.id)}" data-prepa-row="${esc(p.id)}">${inner}</a>`;
   // Journée entière : préparée à 9 h ce jour-là.
   const v = r.journee ? { ...depuisRdv(r), debut: `${r.jour}T09:00` } : depuisRdv(r);
-  return `<a class="row rdv avr" href="#/journal" data-avenir-ev="${esc(r.id)}" ${attrPreparer(v)} title="Préparer ce rendez-vous">${inner}</a>`;
+  return `<a class="row rdv avr ${cl}" href="#/journal" data-avenir-ev="${esc(r.id)}" ${attrPreparer(v)} title="Préparer ce rendez-vous">${inner}</a>`;
 }
-function prepaRow(p) {
+function prepaRow(p, cl = "") {
   const d = S.data;
   const pj = p.projets.map((id) => d.projetsNoms?.[id]).find(Boolean);
   const h = p.date && /T/.test(p.date) ? hmParis(p.date) : "";
-  return `<a class="row rdv avr" href="#/journal/${esc(p.id)}" data-prepa-row="${esc(p.id)}"><span class="rdv-h">${esc(h) || ic("note", "ic-sm")}</span>
+  return `<a class="row rdv avr ${cl}" href="#/journal/${esc(p.id)}" data-prepa-row="${esc(p.id)}"><span class="rdv-h">${esc(h) || ic("note", "ic-sm")}</span>
     <div class="rm"><div class="rt">${esc(p.titre)}</div>
     <div class="chips" style="margin-top:6px"><span class="chip prepa">Prépa</span>${pj ? `<span class="chip pj">${ic("folder", "ic-sm")}${esc(pj)}</span>` : ""}${p.contacts.length ? `<span class="chip">${p.contacts.length} contact${p.contacts.length > 1 ? "s" : ""}</span>` : ""}</div></div></a>`;
 }
@@ -149,40 +168,146 @@ function weeks(list) {
 }
 
 // Calendrier à la semaine (POC) : colonnes par jour, échanges placés à leur heure ; sur téléphone, liste par jour.
-const H0 = 7, H1 = 22, HH = 58;
+// Écran Agenda (07/12/2026) : les rendez-vous des agendas principal et P&C de la semaine affichée s'y ajoutent (lus
+// sur 8 semaines autour d'aujourd'hui au plus). Une carte Prépa et l'événement qu'elle prépare (règle de prepaDuRdv)
+// ne font qu'un bloc, marqué Prépa, qui ouvre la carte. Un événement sans carte ouvre le formulaire de préparation
+// prérempli. Chaque bloc relié à un projet coloré prend la couleur du projet.
+const H0 = 7, H1 = 22, HH = 58, SEMAINES_MAX = 8;
+const lundiAffiche = () => S.f.wk ? parseD(S.f.wk) : mondayOf(new Date());
+const cleSemaine = (du) => `agenda-semaine-${du}`;
+/** Semaine lisible dans l'agenda : 8 semaines avant ou après celle d'aujourd'hui au plus. */
+const semaineLisible = (mon) => Math.abs(Math.round((mon - mondayOf(new Date())) / (7 * 864e5))) <= SEMAINES_MAX;
+function lireSemaine(mon, frais = false) {
+  if (!semaineLisible(mon)) return null;
+  const du = iso(mon);
+  return gread(cleSemaine(du), (fr) => googleApi.agenda(fr, 7, du), render, { frais });
+}
+const hm = (d) => `${d.getHours()}h${String(d.getMinutes()).padStart(2, "0")}`;
+const projetsRdv = (r) => (r.fiches || []).filter((f) => f.base === "projets").map((f) => f.id);
+const pistesRdv = (r) => (r.fiches || []).filter((f) => f.base === "pistes").map((f) => f.id);
+
+/** Rendez-vous de la semaine, filtrés par rattachement et recherche (le format ne s'applique pas à un rendez-vous). */
+function rdvSemaine(ag, mon, end) {
+  const f = S.f, q = nrm(f.q.trim());
+  if (f.src) return [];
+  return (ag?.data?.rendezVous || []).filter((r) => {
+    const t = r.journee ? parseD(r.jour) : new Date(r.debut);
+    const fin = r.journee && r.fin ? parseD(r.fin) : t;
+    if (!(t < end && (fin > mon || t >= mon))) return false;
+    const pj = projetsRdv(r), pi = pistesRdv(r);
+    if (f.lien === "none" && (pj.length || pi.length)) return false;
+    if (f.lien === "pistes" && !pi.length) return false;
+    if (f.lien && !["none", "pistes"].includes(f.lien) && !pj.includes(f.lien)) return false;
+    if (q && !nrm([r.titre, ...r.fiches.map((x) => x.nom)].join(" ")).includes(q)) return false;
+    return true;
+  });
+}
+
+/** Cartes Prépa pas encore tenues de la semaine (elles ne sont pas dans les entrées), mêmes filtres que les entrées. */
+function prepasSemaine(mon, end) {
+  const f = S.f, d = S.data, q = nrm(f.q.trim());
+  if (f.src === "gmail" || f.fmt) return [];
+  return (d.preparations || []).filter((p) => p.date && parseD(p.date) >= mon && parseD(p.date) < end).filter((p) => {
+    if (f.lien === "none" && (p.projets.length || p.pistes.length)) return false;
+    if (f.lien === "pistes" && !p.pistes.length) return false;
+    if (f.lien && !["none", "pistes"].includes(f.lien) && !p.projets.includes(f.lien)) return false;
+    if (q && !nrm([p.titre, ...p.projets.map((id) => d.projetsNoms[id]), ...p.contacts.map((id) => d.contactsNoms[id])].join(" ")).includes(q)) return false;
+    return true;
+  }).map((p) => ({ ...p, tags: ["Prépa"], prepaCarte: true, format: null, duree: null }));
+}
+
+/**
+ * Éléments de la semaine : { k: "e" | "r", date, fin, journee, e?, r?, p?, couleur }. Un rendez-vous qui a sa carte
+ * Prépa (parmi les cartes de la semaine) prend la carte avec lui, la carte n'est pas montrée une seconde fois.
+ */
+function elementsSemaine(list, mon, end) {
+  const d = S.data;
+  const entrees = [...list.filter((e) => { const x = parseD(e.date); return x >= mon && x < end; }), ...prepasSemaine(mon, end)];
+  const ag = lireSemaine(mon);
+  const rdvs = rdvSemaine(ag, mon, end);
+  const cartes = entrees.filter((e) => e.prepaCarte || (e.tags || []).includes("Prépa"));
+  const prises = new Set();
+  const out = rdvs.map((r) => {
+    const p = prepaParmi(r, cartes.filter((c) => !prises.has(c.id)));
+    if (p) prises.add(p.id);
+    return { k: "r", r, p, journee: !!r.journee, date: r.journee ? r.jour : r.debut, couleur: couleurDe([...(p?.projets || []), ...projetsRdv(r)]) };
+  });
+  for (const e of entrees) if (!prises.has(e.id)) out.push({ k: "e", e, journee: !/T/.test(e.date), date: e.date, couleur: couleurDe(e.projets.length ? e.projets : [e.projetTag].filter(Boolean)) });
+  return { out, ag, nbEntrees: out.filter((x) => x.k === "e").length, nbRdv: out.filter((x) => x.k === "r").length, totalMin: out.reduce((n, x) => n + (x.k === "e" ? x.e.duree || 0 : 0), 0), d };
+}
+
+/** Jours (AAAA-MM-JJ) couverts par un élément : un rendez-vous sur plusieurs journées entières est sur chacune. */
+function joursDe(x) {
+  if (x.k === "r" && x.r.journee && x.r.fin && x.r.fin > x.r.jour) {
+    const out = []; for (let j = parseD(x.r.jour); iso(j) < x.r.fin && out.length < 31; j.setDate(j.getDate() + 1)) out.push(iso(j));
+    return out;
+  }
+  return [x.k === "r" && x.journee ? x.r.jour : iso(parseD(x.date))];
+}
+
+/** Bloc de la grille : lien vers la fiche (entrée ou carte Prépa), ou formulaire de préparation (rendez-vous sans carte). */
+function bloc(x, style = "") {
+  const cl = classeCouleur(x.couleur);
+  if (x.k === "e") {
+    const e = x.e, t = parseD(e.date);
+    const tag = e.prepaCarte || (e.tags || []).includes("Prépa") ? `<span class="evtag">Prépa</span>` : "";
+    return `<a class="ev ${x.journee ? "ad" : ""} ${kindOf(e.format) || "none"} ${cl}" href="#/journal/${e.id}" data-entree="${esc(e.id)}" ${style ? `style="${style}"` : ""} title="${esc(e.titre)}"><b class="clamp2">${esc(e.titre)}</b>${x.journee ? (tag ? `<small>${tag}</small>` : "") : `<small>${tag}${hm(t)}${e.duree ? ` · ${e.duree} min` : ""}</small>`}</a>`;
+  }
+  const r = x.r, p = x.p;
+  const fiches = r.fiches.map((f) => f.nom).join(", ");
+  const titre = `${r.titre}${fiches ? ` (${fiches})` : ""}${p ? ", préparé" : ", cliquer pour préparer"}`;
+  const tags = `${p ? `<span class="evtag">Prépa</span>` : ""}${r.agenda === "pc" ? `<span class="evtag pc">P&amp;C</span>` : ""}`;
+  const quand = x.journee ? "" : `${hm(new Date(r.debut))}${r.fin ? ` · ${Math.round((Date.parse(r.fin) - Date.parse(r.debut)) / 60000)} min` : ""}`;
+  const inner = `<b class="clamp2">${esc(r.titre)}</b>${tags || quand ? `<small>${tags}${esc(quand)}</small>` : ""}`;
+  const attrs = `class="ev agd ${x.journee ? "ad" : ""} ${cl}" data-agenda-ev="${esc(r.id)}" ${style ? `style="${style}"` : ""} title="${esc(titre)}"`;
+  if (p) return `<a ${attrs} href="#/journal/${esc(p.id)}" data-prepa-row="${esc(p.id)}">${inner}</a>`;
+  const v = r.journee ? { ...depuisRdv(r), debut: `${r.jour}T09:00` } : depuisRdv(r);
+  return `<a ${attrs} href="#/journal" ${attrPreparer(v)}>${inner}</a>`;
+}
+
 function week(list) {
-  const mon = S.f.wk ? parseD(S.f.wk) : mondayOf(new Date());
+  const mon = lundiAffiche();
   const days = [...Array(7)].map((_, i) => { const x = new Date(mon); x.setDate(x.getDate() + i); return x; });
   const end = new Date(mon); end.setDate(end.getDate() + 7);
   const prev = new Date(mon); prev.setDate(prev.getDate() - 7);
-  const evs = list.filter((e) => { const x = parseD(e.date); return x >= mon && x < end; });
-  const byDay = days.map((x) => evs.filter((e) => iso(parseD(e.date)) === iso(x)).sort((a, b) => a.date.localeCompare(b.date)));
+  const { out, ag, nbEntrees, nbRdv, totalMin } = elementsSemaine(list, mon, end);
+  const byDay = days.map((x) => out.filter((o) => joursDe(o).includes(iso(x))).sort((a, b) => (a.journee ? 0 : 1) - (b.journee ? 0 : 1) || new Date(a.journee ? 0 : a.date) - new Date(b.journee ? 0 : b.date)));
   const last = days[6], tIso = iso(new Date());
   const title = mon.getMonth() === last.getMonth() ? `Semaine du ${mon.getDate()} au ${last.getDate()} ${MOIS[last.getMonth()]}` : `Semaine du ${mon.getDate()} ${MOIS[mon.getMonth()]} au ${last.getDate()} ${MOIS[last.getMonth()]}`;
-  const totalMin = evs.reduce((n, e) => n + (e.duree || 0), 0);
-  let html = `<div class="calnav"><button class="iconbtn" data-jf="wk:${iso(prev)}" aria-label="Semaine précédente">${ic("back")}</button><button class="iconbtn flip" data-jf="wk:${iso(end)}" aria-label="Semaine suivante">${ic("back")}</button>
+  const compte = `${nbEntrees} entrée${nbEntrees > 1 ? "s" : ""} · ${nbRdv} rendez-vous${totalMin ? ` · ${Math.floor(totalMin / 60)} h ${String(totalMin % 60).padStart(2, "0")} enregistrées` : ""}`;
+  // Navigation : pas plus loin que la limite de lecture de l'agenda.
+  const nav = (x, lab, cls = "") => semaineLisible(x) ? `<button class="iconbtn ${cls}" data-jf="wk:${iso(x)}" aria-label="${lab}">${ic("back")}</button>` : `<button class="iconbtn ${cls}" disabled aria-label="${lab}, au-delà de ${SEMAINES_MAX} semaines">${ic("back")}</button>`;
+  let html = `<div class="calnav" data-semaine="${iso(mon)}">${nav(prev, "Semaine précédente")}${nav(end, "Semaine suivante", "flip")}
     <h2>${title}${mon.getFullYear() !== new Date().getFullYear() ? " " + mon.getFullYear() : ""}</h2>
-    <span class="count">${evs.length} entrée${evs.length > 1 ? "s" : ""}${totalMin ? ` · ${Math.floor(totalMin / 60)} h ${String(totalMin % 60).padStart(2, "0")} enregistrées` : ""}</span>
+    <span class="count" data-compte>${compte}</span>
     ${iso(mon) === iso(mondayOf(new Date())) ? "" : `<button class="btn sm" data-jf="wk:">Cette semaine</button>`}</div>`;
+  // État de la lecture de l'agenda : en cours, non relié, en panne, ou un agenda illisible.
+  const etat = !S.f.src && ag ? gstate(ag, { quoi: "Google Agenda" }) : "";
+  if (!S.f.src) html += etat ? `<div style="margin:-4px 0 10px">${etat}</div>` : ag?.data ? `${agendasNonLus(ag.data)}<p class="small muted" style="margin:-4px 0 10px">Rendez-vous de l'agenda principal et de l'agenda Passerelles et Compétences. ${gsrc(ag.data)}. Un clic sur un rendez-vous ouvre sa préparation.</p>` : ag ? "" : `<p class="small muted" style="margin:-4px 0 10px">L'agenda se lit sur ${SEMAINES_MAX} semaines autour d'aujourd'hui.</p>`;
   if (mobile()) {
     html += `<div class="agenda">`;
     days.forEach((x, k) => {
       if (!byDay[k].length && iso(x) !== tIso) return;
-      html += `<section class="aday card ${iso(x) === tIso ? "today" : ""}"><h3>${JOURS[x.getDay()]} ${x.getDate()} ${MOIS[x.getMonth()]}<span>${byDay[k].length || "aucune"} entrée${byDay[k].length > 1 ? "s" : ""}</span></h3><div class="list">${byDay[k].map((e) => interRow(e, S.data)).join("") || `<p class="empty">Rien de noté pour l'instant.</p>`}</div></section>`;
+      const n = byDay[k].length;
+      html += `<section class="aday card ${iso(x) === tIso ? "today" : ""}"><h3>${JOURS[x.getDay()]} ${x.getDate()} ${MOIS[x.getMonth()]}<span>${n || "rien"}${n ? ` élément${n > 1 ? "s" : ""}` : ""}</span></h3><div class="list">${byDay[k].map((o) => ligneMobile(o)).join("") || `<p class="empty">Rien de prévu ni de noté pour l'instant.</p>`}</div></section>`;
     });
-    return html + (evs.length ? "" : `<p class="empty">Aucune entrée cette semaine avec ces filtres.</p>`) + `</div>`;
+    return html + (out.length ? "" : `<p class="empty">Rien cette semaine avec ces filtres.</p>`) + `</div>`;
   }
   const tot = (H1 - H0) * HH;
   let g = `<div class="cal-wrap"><div class="cal" style="--days:7;--hh:${HH}px"><div class="cal-h"></div>`;
   days.forEach((x) => { g += `<div class="cal-h ${iso(x) === tIso ? "today" : ""}"><span>${JOURS[x.getDay()].slice(0, 3)}.</span><b>${x.getDate()}</b></div>`; });
   g += `<div class="cal-adl">Sans heure</div>`;
-  byDay.forEach((arr) => { g += `<div class="cal-ad">${arr.filter((e) => !/T/.test(e.date)).map((e) => `<a class="ev ad ${kindOf(e.format) || "none"}" href="#/journal/${e.id}" title="${esc(e.titre)}"><b class="clamp2">${esc(e.titre)}</b></a>`).join("")}</div>`; });
+  byDay.forEach((arr, k) => { g += `<div class="cal-ad" data-jour="${iso(days[k])}">${arr.filter((o) => o.journee).map((o) => bloc(o)).join("")}</div>`; });
   g += `<div class="cal-times" style="height:${tot}px">${[...Array(H1 - H0)].map((_, k) => `<span style="top:${k ? k * HH : 8}px">${H0 + k}h</span>`).join("")}</div>`;
   days.forEach((x, k) => {
     // Chevauchements placés en couloirs, comme le POC.
-    const timed = byDay[k].filter((e) => /T/.test(e.date)).map((e) => { const t = parseD(e.date); const st = t.getHours() * 60 + t.getMinutes(); return { e, st, en: st + Math.max(e.duree || 45, 30) }; });
-    const lanes = []; let cluster = [], clEnd = -1; const out = [];
-    const flush = () => { const n = Math.max(...cluster.map((c) => c.lane)) + 1; cluster.forEach((c) => { c.n = n; out.push(c); }); cluster = []; lanes.length = 0; };
+    const timed = byDay[k].filter((o) => !o.journee).map((o) => {
+      const t = new Date(o.date); const st = t.getHours() * 60 + t.getMinutes();
+      const dur = o.k === "r" ? (o.r.fin ? (Date.parse(o.r.fin) - Date.parse(o.r.debut)) / 60000 : 45) : (o.e.duree || 45);
+      return { o, st, en: st + Math.max(Math.min(dur, 24 * 60 - st), 30) };
+    });
+    const lanes = []; let cluster = [], clEnd = -1; const out2 = [];
+    const flush = () => { const n = Math.max(...cluster.map((c) => c.lane)) + 1; cluster.forEach((c) => { c.n = n; out2.push(c); }); cluster = []; lanes.length = 0; };
     for (const o of timed) {
       if (cluster.length && o.st >= clEnd) flush();
       let l = lanes.findIndex((en) => en <= o.st); if (l < 0) { l = lanes.length; lanes.push(0); }
@@ -190,17 +315,23 @@ function week(list) {
     }
     if (cluster.length) flush();
     const wkend = x.getDay() === 0 || x.getDay() === 6;
-    g += `<div class="cal-day ${iso(x) === tIso ? "today" : ""} ${wkend ? "wkend" : ""}" style="height:${tot}px">`;
-    for (const o of out) {
-      const top = Math.max(0, Math.min(tot - 24, (o.st - H0 * 60) / 60 * HH));
-      const h = Math.max(24, (o.en - o.st) / 60 * HH - 2);
-      const t = parseD(o.e.date);
-      g += `<a class="ev ${kindOf(o.e.format) || "none"}" href="#/journal/${o.e.id}" style="top:${top}px;height:${h}px;left:calc(${o.lane / o.n * 100}% + 2px);width:calc(${100 / o.n}% - 4px)" title="${esc(o.e.titre)}"><b class="clamp2">${esc(o.e.titre)}</b><small>${t.getHours()}h${String(t.getMinutes()).padStart(2, "0")}${o.e.duree ? ` · ${o.e.duree} min` : ""}</small></a>`;
+    g += `<div class="cal-day ${iso(x) === tIso ? "today" : ""} ${wkend ? "wkend" : ""}" data-jour="${iso(x)}" style="height:${tot}px">`;
+    for (const c of out2) {
+      const top = Math.max(0, Math.min(tot - 24, (c.st - H0 * 60) / 60 * HH));
+      const h = Math.max(24, (c.en - c.st) / 60 * HH - 2);
+      g += bloc(c.o, `top:${top}px;height:${h}px;left:calc(${c.lane / c.n * 100}% + 2px);width:calc(${100 / c.n}% - 4px)`);
     }
     if (iso(x) === tIso) { const n = new Date(); const m = n.getHours() * 60 + n.getMinutes(); if (m >= H0 * 60 && m <= H1 * 60) g += `<div class="nowline" style="top:${(m - H0 * 60) / 60 * HH}px"></div>`; }
     g += `</div>`;
   });
   return html + g + `</div></div>`;
+}
+
+/** Ligne de la liste par jour (téléphone) : entrée, carte Prépa, ou rendez-vous, à la couleur du projet. */
+function ligneMobile(o) {
+  const cl = classeCouleur(o.couleur);
+  if (o.k === "e") return o.e.prepaCarte ? prepaRow(o.e, cl) : interRow(o.e, S.data, cl);
+  return evRow(o.r, o.p, cl);
 }
 
 // ---------------- Fiche d'une entrée ----------------

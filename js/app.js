@@ -160,6 +160,8 @@ configurerAriane({ libelle: (id) => ROUTES.find((x) => x.id === id)?.label ?? id
 function route() {
   if (!session) return;
   let [, view = "journee", id, extra, extra2] = (location.hash || "#/journee").split("/");
+  // Écran Agenda (07/12/2026) : #/agenda ouvre l'écran d'identifiant « journal » (#/journal reste l'adresse principale).
+  if (view === "agenda") view = "journal";
   // Anciennes adresses de la vue Réseau (lot 4) : seul le mode Mises en lien (« carte ») y reste.
   if (view === "reseau") {
     if (id === "carte") id = undefined;

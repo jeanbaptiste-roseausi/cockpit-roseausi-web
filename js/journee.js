@@ -376,13 +376,13 @@ async function loadE(silent = false) {
 const METEO_CL = [[/vert/i, "c-good"], [/surveiller/i, "c-warn"], [/difficult/i, "c-crit"]];
 const meteoChip = (m) => m ? `<span class="chip ${METEO_CL.find(([re]) => re.test(m))?.[1] ?? ""}">${esc(lab(m))}</span>` : "";
 
-export function interRow(e, d) {
+export function interRow(e, d, cls = "") {
   const pj = e.projets.map((id) => d.projetsNoms?.[id]).find(Boolean), pjId = e.projets.find((id) => d.projetsNoms?.[id]);
   const pi = e.pistes.map((id) => d.pistesNoms?.[id]).find(Boolean), piId = e.pistes.find((id) => d.pistesNoms?.[id]);
   const k = /atelier/i.test(e.format || "") ? "atelier" : /r[ée]union/i.test(e.format || "") ? "reunion" : /call|appel/i.test(e.format || "") ? "call" : null;
   const dt = e.date ? new Date(e.date) : null;
   const when = dt ? `${fd(e.date)}${/T/.test(e.date) ? " à " + dt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", " h ") : ""}` : "";
-  return `<a class="row" href="#/journal/${e.id}"><span class="ifmt sm ${k ? "" : "none"}">${ic(k || "note", "ic-sm")}</span>
+  return `<a class="row ${cls}" href="#/journal/${e.id}" data-entree="${esc(e.id)}"><span class="ifmt sm ${k ? "" : "none"}">${ic(k || "note", "ic-sm")}</span>
     <div class="rm"><div class="rt">${esc(e.titre)}</div><div class="rs">${esc(when)}${e.format ? " · " + esc(lab(e.format)) : ""}${e.duree ? ` · ${e.duree} min` : ""}</div>
     <div class="chips" style="margin-top:6px">${pi ? `<span class="chip pi">${ic("target", "ic-sm")}${esc(pi.trim())}</span>` : ""}${pj ? `<span class="chip pj"${e.projetParTag ? ` title="Rattaché par son Tag (relation Projets vide dans Notion)"` : ""}>${ic("folder", "ic-sm")}${esc(pj)}</span>` : ""}${!e.projets.length && !e.pistes.length ? `<span class="chip dash">Non rattachée</span>` : ""}${e.contacts.length ? `<span class="chip">${e.contacts.length} contact${e.contacts.length > 1 ? "s" : ""}</span>` : ""}${e.actions ? `<span class="chip">${e.actions} action${e.actions > 1 ? "s" : ""}</span>` : ""}</div></div></a>`;
 }

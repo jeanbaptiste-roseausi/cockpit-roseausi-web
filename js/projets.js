@@ -5,9 +5,10 @@ import { croixAnnuler } from "./annuler.js";
 import { projetsApi } from "./api.js";
 import { setTaskEtat } from "./todo.js";
 import { og } from "./origines.js";
-import { saFold } from "./props.js";
+import { saFold, ppSel, ppOpts } from "./props.js";
+import { COULEURS, PALETTE, pastille, retenirCouleurs } from "./couleurs.js";
 import { puceFraicheur } from "./fraicheur.js";
-import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, fmtIcon, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML } from "./ui.js";
+import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, fmtIcon, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML, toastUndo } from "./ui.js";
 
 const S = { items: null, etats: [], options: null, thHide: {}, thNone: false, thSel: null, regles: null, loading: false, error: null, fetchedAt: null, synchro: null, f: { v: "En cours", q: "" }, open: null };
 let host = null, drawerHost = null;
@@ -32,6 +33,7 @@ async function load() {
   try {
     const r = await projetsApi.list();
     S.items = r.projets; S.etats = r.etats; S.regles = r.regles; S.fetchedAt = r.fetchedAt; S.synchro = syncOf(r);
+    retenirCouleurs(S.items.filter((p) => "couleur" in p));
   } catch (e) { S.error = e.message; }
   finally { S.loading = false; render(); }
 }
@@ -80,7 +82,7 @@ function card(p) {
   const b = p.budget;
   return `<a class="prj ${p.budget.niveau === "crit" ? "crit" : ""}" href="#/projets/${p.id}">
     <div class="chips">${meteoChip(p.meteo)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${p.horsPerimetre ? `<span class="chip st-attente">${p.horsPerimetre} hors périmètre</span>` : ""}</div>
-    <h3>${esc(p.nom)}</h3>
+    <h3>${pastille(p.couleur, `Couleur du projet : ${p.couleur}`)} ${esc(p.nom)}</h3>
     ${p.motifMeteo ? `<p class="mot clamp2">${esc(p.motifMeteo)}</p>` : ""}
     ${b.consommePct != null ? `<div><div class="stats" style="margin-bottom:5px"><span>Budget consommé <b class="${b.niveau === "crit" ? "neg" : b.niveau === "warn" ? "warn" : ""}">${pct(b.consommePct)}</b></span></div>${gauge(b)}</div>` : `<p class="small muted">Budget consommé : absent dans Notion</p>`}
     ${p.prochainJalon ? `<div class="jal">${ic("flag", "ic-sm")}<span class="clamp2" style="flex:1;min-width:0">${esc(p.prochainJalon)}</span>${due(p.dateJalon)}</div>` : ""}
@@ -101,6 +103,7 @@ async function openProjet(id) {
     const r = await projetsApi.get(id);
     if (S.open?.id !== id) return;
     S.open.p = r.projet; S.open.fetchedAt = r.fetchedAt; S.open.synchro = syncOf(r);
+    if ("couleur" in r.projet) retenirCouleurs([r.projet]);
     if (r.etats?.length) S.etats = r.etats;
     if (r.options) S.options = r.options;
   } catch (e) { if (S.open?.id === id) S.open.error = e.message; }
@@ -127,7 +130,7 @@ function renderDrawer() {
         ${full && S.options ? `<button class="btn sm" data-pparam="1" aria-expanded="${o.params ? "true" : "false"}">${ic("note", "ic-sm")}Paramètres</button>` : ""}
         ${full ? (p.contexte ? `<a class="btn sm" href="${esc(p.contexte.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Page Contexte</a>` : `<span class="chip dash">Pas de page Contexte</span>`) : ""}
       </div>
-      <div style="flex:1;min-width:0"><div class="chips" style="margin-bottom:8px">${meteoChip(p.meteo)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${puceFraicheur("projet", p.id)}</div>
+      <div style="flex:1;min-width:0"><div class="chips" style="margin-bottom:8px">${meteoChip(p.meteo)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${couleurChip(p, o)}${puceFraicheur("projet", p.id)}</div>
       <h1>${esc(p.nom)}</h1>${p.nomComplet && p.nomComplet !== p.nom ? `<div class="sub">${esc(p.nomComplet)}</div>` : ""}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
     ${full && o.params ? paramForm(p, o) : ""}
@@ -151,6 +154,41 @@ function renderDrawer() {
     ${budgetSection(p)}
     ${infoSection(p, full)}
     <p class="small muted">${o.synchro ? syncSpan(o.synchro, true) : "Lu dans Notion"}${p.contexteIndisponible ? ". Page Contexte, opportunités et thèmes non lus : Notion ne répond pas" : ""}. Fiche modifiée le ${esc(new Date(p.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}${p.contexte?.modifie ? ` ; page Contexte modifiée le ${esc(new Date(p.contexte.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}` : ""}.</p>`);
+}
+
+// ---------------- Couleur du projet (07/12/2026) ----------------
+// Pastille et liste des options de « Couleur » dans Notion. Le choix part dans Notion, avec Annuler. La même couleur
+// teinte les rendez-vous et les entrées du projet dans l'écran Agenda.
+function couleurChip(p, o) {
+  if (!("couleur" in p)) return "";
+  const opts = (S.options?.couleurs?.length ? S.options.couleurs : PALETTE).filter((c) => COULEURS[c]);
+  const shown = p.couleur ? `${pastille(p.couleur)}${esc(p.couleur)}` : "Couleur";
+  if (p.partial || !S.options || !canEdit("Couleur")) return `<span class="chip pp" title="Couleur du projet dans le cockpit">${shown}</span>`;
+  return ppSel(`data-pcouleur="1"`, ppOpts(p.couleur ? opts : [["", "Choisir"], ...opts], p.couleur || ""), shown, "Couleur du projet", "", o.saving);
+}
+
+async function choisirCouleur(c) {
+  const o = S.open, p = o?.p;
+  if (!p || o.saving || !c || c === p.couleur) return;
+  const id = o.id, avant = p.couleur ?? null;
+  o.saving = true; renderDrawer();
+  try {
+    await applyUpdate({ Couleur: c });
+    retenirCouleurs([{ id, couleur: c }]);
+    toastUndo("Couleur enregistrée dans Notion.", () => remettreCouleur(id, avant));
+  } catch (e) { toast(e.message, "err"); }
+  finally { o.saving = false; renderDrawer(); render(); }
+}
+/** Annuler : l'ancienne couleur revient dans Notion, que la fiche soit encore ouverte ou non. */
+async function remettreCouleur(id, avant) {
+  try {
+    if (S.open?.id === id) { S.open.saving = true; renderDrawer(); await applyUpdate({ Couleur: avant }); }
+    else await projetsApi.update(id, { Couleur: avant });
+    retenirCouleurs([{ id, couleur: avant }]);
+    const it = (S.items || []).find((x) => x.id === id); if (it) it.couleur = avant;
+    toast("Couleur remise comme avant.");
+  } catch (e) { toast(e.message, "err"); }
+  finally { if (S.open?.id === id) S.open.saving = false; renderDrawer(); render(); }
 }
 
 // ---------------- Budget et informations ----------------
@@ -287,7 +325,7 @@ function paramForm(p, o) {
     ${canEdit("Date prochain jalon") ? `<div class="fld"><label for="pp-dj">Date du jalon${og("projets", "Date prochain jalon")}</label><input id="pp-dj" type="date" data-param="Date prochain jalon" value="${esc(String(v["Date prochain jalon"] || "").slice(0, 10))}"></div>` : ""}
     ${txt("Motif météo", "pp-motif", "Motif de la météo", 2)}
     ${txt("Prochain jalon", "pp-jal", "Prochain jalon", 2)}
-    <p class="small muted wide">La météo et son motif sont aussi écrits par un automate (chaque nuit) : il peut les remplacer à son prochain passage. Heures par jour, TJ cible et couleur du projet n'existent pas dans Notion.</p>
+    <p class="small muted wide">La météo et son motif sont aussi écrits par un automate (chaque nuit) : il peut les remplacer à son prochain passage. Heures par jour et TJ cible n'existent pas dans Notion. La couleur du projet se choisit dans la bande sous le titre.</p>
     <div class="mfoot wide"><button class="btn sm" type="button" data-pparam="0">Fermer</button><button class="btn sm pri" type="button" data-psave="1" ${busy ? "disabled" : ""}>${busy ? "Enregistrement…" : "Enregistrer dans Notion"}</button></div>
   </form>`;
 }
@@ -422,6 +460,7 @@ export function bindProjetsDrawerEvents(root) {
   root.addEventListener("change", (e) => {
     if (!ownsDrawer("projets")) return;
     if (e.target.dataset?.thnone) { S.thNone = e.target.checked; renderDrawer(); }
+    if (e.target.dataset?.pcouleur) choisirCouleur(e.target.value);
   });
   root.addEventListener("keydown", (e) => {
     if (!ownsDrawer("projets")) return;
