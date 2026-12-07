@@ -5,6 +5,8 @@
 // 28/11/2026 : avec un brief du matin du jour, la journée est bâtie sur le brief, section par section, comme dans
 // l'artefact (couloirs, lignes sans tâche cochées dans le cockpit, listes latérales, « Replanifiée au », « Hors brief »).
 // Sans brief du jour, bandeau « Pas encore de brief ce matin » et journée calculée depuis TO DO.
+// 07/12/2026 : les couloirs (ou les blocs sans brief) ne gardent que les tâches du jour. Les tâches en retard vont dans
+// le bloc « En retard », sous les couloirs, replié par défaut, état gardé sur l'appareil.
 import { journeeApi, todoApi, googleApi, projetsIndex } from "./api.js";
 import { segsHTML } from "./contenu.js";
 import { croixAnnuler } from "./annuler.js";
@@ -23,6 +25,20 @@ const lab = (v) => (v == null ? "" : String(v).replace(/^[^\p{L}\p{N}]+/u, "").t
 const stars = (p) => { const n = !p ? null : /🧊/u.test(p) ? 0 : ((String(p).match(/⭐/gu) || []).length || null); return n == null ? "" : n === 0 ? `<span class="chip st-encours">Froide</span>` : `<span class="stars" title="Priorité ${n} sur 3">${"★".repeat(n)}${"☆".repeat(3 - n)}</span>`; };
 
 // ======================= Ma journée =======================
+
+// Bloc « En retard » ouvert ou replié (07/12/2026) : gardé sur l'appareil, en mémoire si le stockage est refusé.
+const RETARD_CLE = "cockpit-journee-retard-ouvert";
+let retardMem = null;
+const retardOuvert = () => { try { const v = localStorage.getItem(RETARD_CLE); if (v != null) return v === "1"; } catch { /* stockage refusé */ } return !!retardMem; };
+const garderRetard = (on) => { retardMem = on; try { localStorage.setItem(RETARD_CLE, on ? "1" : "0"); } catch { /* stockage refusé : en mémoire */ } };
+
+/** Bloc « En retard » : en-tête avec le nombre et la durée, groupes par couloir (ou par bloc). Rien sans tâche en retard. */
+function blocRetard(n, min, groupes) {
+  const g = groupes.filter((x) => x.rows.length);
+  if (!g.length) return "";
+  return `<details class="retard" data-retard ${retardOuvert() ? "open" : ""}><summary><span class="rt-t">En retard</span><span class="rt-n">${n} · ${fmtMin(min)}</span></summary>
+    ${g.map((x) => `<h4 class="rt-lane">${esc(x.titre)} <small>${x.rows.length}</small></h4><div class="list">${x.rows.join("")}</div>`).join("")}</details>`;
+}
 
 const J = { data: null, error: null, loading: false, open: null, busy: new Set(),
   // Brief du matin : réponse de GET /journee/brief, brief choisi quand il n'y en a pas aujourd'hui, ligne ouverte.
@@ -181,11 +197,16 @@ function briefParts(b) {
   const items = [];
   const lanes = b.couloirs.map((c) => ({ ...c, items: c.items.map((it) => { items.push(it); return { it, k: items.length - 1 }; }) }));
   J.items = items;
+  // Tâches du jour dans les couloirs, tâches en retard dans le bloc En retard (07/12/2026). Un couloir vide n'est pas affiché.
+  const jour = lanes.map((l) => ({ ...l, items: l.items.filter((o) => !o.it.enRetard) })).filter((l) => l.items.length);
+  const late = lanes.map((l) => ({ titre: l.couloir, rows: l.items.filter((o) => o.it.enRetard).map((o) => briefRow(b, o.it, o.k)) }));
   const n = (l) => l.items.filter((o) => !o.it.faite && !o.it.replan);
+  const rt = b.retard || { total: 0, faites: 0, resteMin: 0 };
   const main = `<section class="card"><div class="card-h"><h2>À faire, dans l'ordre</h2><span class="small muted">par bloc, puis échéance et durée</span></div>
-    ${lanes.map((l) => `<h3 class="lane">${LANES.indexOf(l.couloir) + 1}. ${esc(l.couloir)} <small>${n(l).length} · ${fmtMin(n(l).reduce((s, o) => s + o.it.duree, 0))}</small></h3><div class="list">${l.items.map((o) => briefRow(b, o.it, o.k)).join("")}</div>`).join("")}
-    ${!items.length ? `<p class="empty">Le brief ne liste rien à faire aujourd'hui.</p>` : ""}
-    <details class="more"><summary>Règles</summary><p class="small muted">${esc(b.regles.couloirs)} ${esc(b.regles.replan)} ${esc(b.regles.horsBrief)} ${esc(b.regles.lignes)} ${esc(b.regles.cote || "")}</p></details></section>`;
+    ${jour.map((l) => `<h3 class="lane">${LANES.indexOf(l.couloir) + 1}. ${esc(l.couloir)} <small>${n(l).length} · ${fmtMin(n(l).reduce((s, o) => s + o.it.duree, 0))}</small></h3><div class="list">${l.items.map((o) => briefRow(b, o.it, o.k)).join("")}</div>`).join("")}
+    ${!items.length ? `<p class="empty">Le brief ne liste rien à faire aujourd'hui.</p>` : !jour.length ? `<p class="empty">Rien de prévu aujourd'hui en dehors du retard.</p>` : ""}
+    ${blocRetard(rt.total - rt.faites, rt.resteMin, late)}
+    <details class="more"><summary>Règles</summary><p class="small muted">${esc(b.regles.couloirs)} ${esc(b.regles.retard || "")} ${esc(b.regles.replan)} ${esc(b.regles.horsBrief)} ${esc(b.regles.lignes)} ${esc(b.regles.cote || "")}</p></details></section>`;
   return { main, side: b.cote.map((c) => sideList(b, c)).join("") };
 }
 
@@ -219,9 +240,11 @@ function renderJ() {
   const prochain = ag.data?.rendezVous.find((r) => !r.journee && r.jour === d.date && Date.parse(r.fin || r.debut) > Date.now());
   const parJour = ag.data ? ag.data.jours.map((j) => [j, ag.data.rendezVous.filter((r) => r.jour === j)]) : [];
   const parts = bb ? briefParts(bb) : null;
-  const prog = bb ? `<div class="dp1"><div class="dpl"><b>Ta journée, ${bb.faites} sur ${bb.total} fait${bb.faites > 1 ? "s" : ""}</b><span>reste environ ${fmtMin(bb.resteMin)}${bb.replanifiees ? ` · ${bb.replanifiees} replanifiée${bb.replanifiees > 1 ? "s" : ""}` : ""}${bb.horsBrief ? ` · ${bb.horsBrief} hors brief` : ""}</span></div>
+  // Journée et retard comptés à part (07/12/2026) : la durée restante de la journée ne compte pas le retard.
+  const ligneRetard = (r) => r && r.total - r.faites > 0 ? `<span class="dpretard">${r.total - r.faites} en retard, ${fmtMin(r.resteMin)}</span>` : "";
+  const prog = bb ? `<div class="dp1"><div class="dpl"><b>Ta journée, ${bb.faites} sur ${bb.total} fait${bb.faites > 1 ? "s" : ""}</b><span>reste environ ${fmtMin(bb.resteMin)}${bb.replanifiees ? ` · ${bb.replanifiees} replanifiée${bb.replanifiees > 1 ? "s" : ""}` : ""}${bb.horsBrief ? ` · ${bb.horsBrief} hors brief` : ""}</span>${ligneRetard(bb.retard)}</div>
     <div class="gauge"><i style="width:${bb.total ? Math.round(bb.faites / bb.total * 100) : 0}%"></i></div></div>`
-    : `<div class="dp1"><div class="dpl"><b>Ta journée, ${j.faites} sur ${j.total} faite${j.faites > 1 ? "s" : ""}</b><span>reste environ ${fmtMin(j.resteMin)} · ${j.enRetard} en retard, ${j.duJour} du jour</span></div>
+    : `<div class="dp1"><div class="dpl"><b>Ta journée, ${j.faites} sur ${j.total} faite${j.faites > 1 ? "s" : ""}</b><span>reste environ ${fmtMin(j.resteMin)}</span>${ligneRetard(j.retard)}</div>
     <div class="gauge"><i style="width:${j.total ? Math.round(j.faites / j.total * 100) : 0}%"></i></div></div>`;
   const googleSide = `<section class="card daycard gcard" aria-label="Rendez-vous"><div class="card-h"><h2>Rendez-vous</h2>${ag.data ? `<span class="count">${ag.data.rendezVous.length}</span>` : ""}</div>
         ${agSt ?? `<p class="small muted" style="margin-bottom:4px">Aujourd'hui et les deux jours suivants. ${gsrc(ag.data)}</p>
@@ -237,7 +260,8 @@ function renderJ() {
       <section class="card"><div class="card-h"><h2>À faire, dans l'ordre</h2><span class="small muted">par bloc, puis échéance et durée</span></div>
         ${d.jour.blocs.map((l, n) => l.taches.length || l.faites.length ? `<h3 class="lane">${n + 1}. ${esc(l.bloc)} <small>${l.taches.length} · ${fmtMin(l.taches.reduce((s, t) => s + t.duree, 0))}</small></h3>
           <div class="list">${l.taches.map((t) => dayRow(d, t)).join("")}${l.faites.map((t) => dayRow(d, t, { done: true })).join("")}</div>` : "").join("")}
-        ${!j.total ? `<p class="empty">Aucune tâche due aujourd'hui ni en retard.</p>` : ""}
+        ${!j.total && !j.retard?.total ? `<p class="empty">Aucune tâche due aujourd'hui ni en retard.</p>` : !j.total ? `<p class="empty">Aucune tâche due aujourd'hui en dehors du retard.</p>` : ""}
+        ${j.retard ? blocRetard(j.retard.total - j.retard.faites, j.retard.resteMin, j.retard.blocs.map((l) => ({ titre: l.bloc, rows: [...l.taches.map((t) => dayRow(d, t)), ...l.faites.map((t) => dayRow(d, t, { done: true }))] }))) : ""}
         <p class="small muted" style="margin-top:8px">${esc(d.regles.jour)} ${esc(d.regles.duree)}</p></section>`;
   const todoSide = `<section class="card daycard"><div class="card-h"><h2>Relances de pistes échues</h2><span class="count">${d.relances.length}</span></div>
         <div class="list">${d.relances.map((r) => `<a class="row" href="#/pistes/${r.id}"><div class="rm"><div class="rt">${esc(r.nom.trim())}</div><div class="rs">${esc(r.tache.nom)}</div><div class="chips" style="margin-top:4px">${r.etape ? `<span class="chip">${esc(lab(r.etape))}</span>` : ""}</div></div><div class="rr"><span class="due ${r.joursRetard > 0 ? "late" : "today"}">${r.joursRetard > 0 ? esc(fd(r.tache.echeance)) : "Aujourd'hui"}</span>${stars(r.prio)}</div></a>`).join("") || `<p class="empty">Aucune relance échue.</p>`}</div>
@@ -404,6 +428,9 @@ function renderE() {
 
 export function bindJourneeEvents(root) {
   root.addEventListener("click", (e) => {
+    // Bloc « En retard » : état gardé dès le clic sur l'en-tête (l'événement toggle arrive après).
+    const rs = e.target.closest("details[data-retard] > summary");
+    if (rs) { garderRetard(!rs.parentElement.open); return; }
     const rh = e.target.closest("[data-rowhref]");
     if (rh && !e.target.closest("a, button, input, label, select, textarea")) { location.hash = rh.dataset.rowhref; return; }
     const vy = e.target.closest("[data-jvy]");
@@ -427,6 +454,8 @@ export function bindJourneeEvents(root) {
     if (bf) { J.briefId = bf.dataset.bfrom || null; J.b = null; J.ligne = null; loadB(); return; }
     if (e.target.closest("[data-bretry]")) { loadB(); return; }
   });
+  // Bloc « En retard » ouvert ou replié : gardé sur l'appareil (toggle ne remonte pas, écouté en capture).
+  root.addEventListener("toggle", (e) => { if (e.target.matches?.("details[data-retard]")) garderRetard(e.target.open); }, true);
   root.addEventListener("keydown", (e) => {
     const bo = e.target.closest?.("[data-blopen][role=button]");
     if (bo && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); bo.click(); }

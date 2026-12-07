@@ -671,6 +671,18 @@ button.voyant { cursor: pointer; }
 .soon-card { background: var(--surface); border: 1.5px dashed var(--line-dashed); }
 .lane { font-family: var(--font-head); font-size: 16px; font-weight: 600; margin: 16px 0 4px; display: flex; gap: 10px; align-items: baseline; color: var(--teal); }
 .lane small { font: 700 12px var(--font-body); color: var(--ink-muted); }
+/* Bloc « En retard » de Ma journée (07/12/2026) : replié par défaut, sous les couloirs. */
+details.retard { margin-top: 18px; border: 1px solid var(--line); border-radius: var(--r-panel); padding: 0 12px; min-width: 0; }
+details.retard > summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 12px 0; min-height: 44px; box-sizing: border-box; font-family: var(--font-head); font-size: 16px; font-weight: 600; color: var(--alert-strong); }
+details.retard > summary::-webkit-details-marker { display: none; }
+details.retard > summary { -webkit-tap-highlight-color: transparent; border-radius: var(--r-panel); }
+details.retard > summary::before { content: "▸"; display: inline-block; width: 1em; }
+details.retard[open] > summary::before { content: "▾"; }
+details.retard .rt-n { font: 700 13px var(--font-body); color: var(--ink-muted); }
+details.retard[open] { padding-bottom: 8px; }
+.rt-lane { font-family: var(--font-head); font-size: 14px; font-weight: 600; margin: 10px 0 2px; color: var(--teal); display: flex; gap: 8px; align-items: baseline; }
+.rt-lane small { font: 700 12px var(--font-body); color: var(--ink-muted); }
+.dpretard { flex-basis: 100%; font-size: 13px; font-weight: 700; color: var(--alert); }
 .dayrow { cursor: default; }
 .dayrow.done { opacity: .6; }
 .dayrow.done .ttl { text-decoration: line-through; }
