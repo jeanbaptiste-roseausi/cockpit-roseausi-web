@@ -1436,3 +1436,10 @@ body.prep-on { overflow: hidden; }
   .mail-dh .dact .btn { flex: 1 1 auto; justify-content: center; }
   .mmsg { padding: 10px 12px; }
 }
+
+/* À venir du Journal (07/12/2026) : agenda P&C, une ligne par événement, sans défilement latéral sur téléphone. */
+.chip.agpc { background: var(--st-violet-bg); border-color: var(--st-violet-bg); color: var(--st-violet); }
+[data-avenir] .row.avr { cursor: pointer; text-decoration: none; color: inherit; min-width: 0; }
+[data-avenir] .row.avr .rm { min-width: 0; }
+[data-avenir] .row.avr .rt { overflow-wrap: anywhere; }
+[data-avenir] .lane:first-of-type { margin-top: 4px; }

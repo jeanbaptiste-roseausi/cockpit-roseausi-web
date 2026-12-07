@@ -11,7 +11,7 @@ import { journeeApi, todoApi, googleApi, projetsIndex } from "./api.js";
 import { segsHTML } from "./contenu.js";
 import { croixAnnuler } from "./annuler.js";
 import { chargerSante, ligneSanteJournee, suivreSante } from "./sante.js";
-import { gread, gstate, gsrc, rdvRow, filRow, jourLabel } from "./google.js";
+import { gread, gstate, gsrc, rdvRow, filRow, jourLabel, agendasNonLus } from "./google.js";
 import { estFilGmail, ouvrirFicheMail } from "./mail.js";
 import { boutonRdv, chargerPrepas, suivrePrepas } from "./preparation.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip, etatChip } from "./ui.js";
@@ -247,7 +247,7 @@ function renderJ() {
     : `<div class="dp1"><div class="dpl"><b>Ta journée, ${j.faites} sur ${j.total} faite${j.faites > 1 ? "s" : ""}</b><span>reste environ ${fmtMin(j.resteMin)}</span>${ligneRetard(j.retard)}</div>
     <div class="gauge"><i style="width:${j.total ? Math.round(j.faites / j.total * 100) : 0}%"></i></div></div>`;
   const googleSide = `<section class="card daycard gcard" aria-label="Rendez-vous"><div class="card-h"><h2>Rendez-vous</h2>${ag.data ? `<span class="count">${ag.data.rendezVous.length}</span>` : ""}</div>
-        ${agSt ?? `<p class="small muted" style="margin-bottom:4px">Aujourd'hui et les deux jours suivants. ${gsrc(ag.data)}</p>
+        ${agSt ?? `<p class="small muted" style="margin-bottom:4px">Aujourd'hui et les deux jours suivants. ${gsrc(ag.data)}</p>${agendasNonLus(ag.data)}
           ${parJour.map(([j, l]) => `<h3 class="lane">${esc(jourLabel(j, d.date))} <small>${l.length || "aucun"}</small></h3>${l.length ? `<div class="list">${l.map(rdvRow).join("")}</div>` : ""}`).join("")}
           <details class="more"><summary>Règle des liens</summary><p class="small muted">${esc(ag.data.regle)}</p></details>`}</section>
       <section class="card daycard gcard" aria-label="Mails sans réponse"><div class="card-h"><h2>Mails sans réponse</h2>${ml.data ? `<span class="count">${ml.data.fils.length}</span>` : ""}<a class="lnk" href="#/a-traiter">À traiter</a></div>

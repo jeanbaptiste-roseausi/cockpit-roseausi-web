@@ -5,9 +5,9 @@ import { croixAnnuler } from "./annuler.js";
 import { journalApi, googleApi } from "./api.js";
 import { interRow } from "./journee.js";
 import { jetonsHTML } from "./jetons.js";
-import { gread, gstate, gsrc, filRow } from "./google.js";
+import { gread, gstate, gsrc, filRow, jourLabel, agendaChip, agendasNonLus } from "./google.js";
 import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
-import { boutonPreparer } from "./preparation.js";
+import { attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, suivrePrepas } from "./preparation.js";
 import { ppTxt, ppLink, ppBtn, ppBand, saFold } from "./props.js";
 import { setTaskEtat } from "./todo.js";
 import { $, esc, ic, nrm, fd, toast, toastUndo, setDrawerOwner, ownsDrawer, ficheTop, renderSide, sideHTML, ficheTabs, etatChip, taSpan, chip, syncOf, syncSpan, staleBanner, isDone } from "./ui.js";
@@ -31,10 +31,10 @@ export const journalView = {
   label: "Journal",
   short: "Journal",
   icon: "book",
-  async mount(container, drawer) { host = container; drawerHost = drawer; render(); await load(!!S.data); },
+  async mount(container, drawer) { host = container; drawerHost = drawer; suivrePrepas(() => { if (host?.isConnected) render(); }); chargerPrepas(); render(); await load(!!S.data); },
   open: openEntree,
   close: () => { S.open = null; },
-  reload: async () => { gread("journal-gmail", () => googleApi.journal(), render, { frais: true }); await load(true); if (S.open) openEntree(S.open.id, true); },
+  reload: async () => { gread("journal-gmail", () => googleApi.journal(), render, { frais: true }); gread(CLE_AVENIR, lireAvenir, render, { frais: true }); chargerPrepas(true); await load(true); if (S.open) openEntree(S.open.id, true); },
 };
 
 async function load(silent = false) {
@@ -85,19 +85,53 @@ function render() {
   if (active === "jf-q") { const i = $("#jf-q", host); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
 }
 
-// Préparations pas encore tenues (04/12/2026) : groupe « À venir » en tête de la liste, badge « Prépa ».
+// « À venir » (07/12/2026) : événements de l'agenda principal et de l'agenda P&C sur 14 jours (aujourd'hui compris,
+// événements terminés écartés), regroupés par jour, et cartes Prépa sans événement correspondant (créées à la main).
+// Un événement sans carte ouvre le formulaire de préparation prérempli ; avec sa carte (même règle que prepaDuRdv),
+// il ouvre la fiche de la carte, avec son agent. Rien n'est créé dans Notion sans l'enregistrement du formulaire.
+const CLE_AVENIR = "agenda-14", JOURS_AVENIR = 14;
+const lireAvenir = (frais) => googleApi.agenda(frais, JOURS_AVENIR);
+const jourParis = (d) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(d);
+const hmParis = (s) => new Date(s).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h ");
+
 function aVenir() {
-  const d = S.data, q = nrm(S.f.q.trim());
-  const l = (d.preparations || []).filter((p) => !q || nrm([p.titre, ...p.projets.map((id) => d.projetsNoms[id]), ...p.contacts.map((id) => d.contactsNoms[id])].join(" ")).includes(q));
-  if (!l.length) return "";
-  return `<div class="card" data-avenir><div class="wk">À venir · ${l.length}</div><div class="list">${l.map(prepaRow).join("")}</div></div>`;
+  const d = S.data, q = nrm(S.f.q.trim()), today = jourParis(new Date());
+  const ag = gread(CLE_AVENIR, lireAvenir, render);
+  const etat = gstate(ag, { quoi: "Google Agenda" });
+  const maintenant = Date.now();
+  // Événements pas encore terminés ; un événement de plusieurs jours déjà commencé est rangé à aujourd'hui.
+  const evs = (ag.data?.rendezVous || []).filter((r) => r.journee ? (r.fin || r.jour) > today : Date.parse(r.fin || r.debut) > maintenant)
+    .filter((r) => !q || nrm([r.titre, ...r.fiches.map((f) => f.nom)].join(" ")).includes(q))
+    .map((r) => ({ jour: r.jour < today ? today : r.jour, t: r.journee ? "" : r.debut, r, p: prepaDuRdv(r) }));
+  const liees = new Set(evs.map((x) => x.p?.id).filter(Boolean));
+  const cartes = (d.preparations || []).filter((p) => !liees.has(p.id))
+    .filter((p) => !q || nrm([p.titre, ...p.projets.map((id) => d.projetsNoms[id]), ...p.contacts.map((id) => d.contactsNoms[id])].join(" ")).includes(q))
+    .map((p) => ({ jour: p.date ? (/T/.test(p.date) ? jourParis(new Date(p.date)) : p.date.slice(0, 10)) : "", t: p.date && /T/.test(p.date) ? p.date : "", p, carte: true }));
+  const tout = [...evs, ...cartes].sort((a, b) => (a.jour || "9999").localeCompare(b.jour || "9999") || (a.t ? Date.parse(a.t) : 0) - (b.t ? Date.parse(b.t) : 0));
+  const jours = new Map();
+  for (const x of tout) { const k = x.jour || ""; if (!jours.has(k)) jours.set(k, []); jours.get(k).push(x); }
+  const titreJour = (j) => !j ? "Sans date" : j < today ? `${fd(j)}, pas encore tenue` : jourLabel(j, today);
+  const corps = [...jours].map(([j, l]) => `<h3 class="lane">${esc(titreJour(j))} <small>${l.length}</small></h3><div class="list">${l.map((x) => x.carte ? prepaRow(x.p) : evRow(x.r, x.p)).join("")}</div>`).join("");
+  const note = etat ? `<div style="margin:6px 0">${etat}</div>` : "";
+  const src = ag.data ? `<p class="small muted" style="margin:2px 0 6px">Agenda principal et agenda Passerelles et Compétences, sur ${JOURS_AVENIR} jours. ${gsrc(ag.data)}</p>${agendasNonLus(ag.data)}` : "";
+  return `<div class="card" data-avenir><div class="wk">À venir · ${tout.length}</div>${src}${note}${corps || (ag.data ? `<p class="empty">Aucun événement à venir${q ? " pour ce filtre" : ""}.</p>` : "")}</div>`;
+}
+/** Événement d'agenda : heure, titre, puce P&C, fiches reliées, « À préparer » ou « Prépa ». */
+function evRow(r, p) {
+  const h = r.journee ? "Journée" : hmParis(r.debut);
+  const chips = `${agendaChip(r)}${r.fiches.map((f) => `<span class="chip ${f.base === "projets" ? "pj" : f.base === "pistes" ? "pi" : ""}">${ic(f.base === "projets" ? "folder" : f.base === "pistes" ? "target" : "users", "ic-sm")}${esc(f.nom)}</span>`).join("")}${p ? `<span class="chip prepa">Prépa</span>` : `<span class="chip st-attente">À préparer</span>`}`;
+  const inner = `<span class="rdv-h">${esc(h)}</span><div class="rm"><div class="rt">${esc(r.titre)}</div><div class="chips" style="margin-top:6px">${chips}</div></div>`;
+  if (p) return `<a class="row rdv avr" href="#/journal/${esc(p.id)}" data-avenir-ev="${esc(r.id)}" data-prepa-row="${esc(p.id)}">${inner}</a>`;
+  // Journée entière : préparée à 9 h ce jour-là.
+  const v = r.journee ? { ...depuisRdv(r), debut: `${r.jour}T09:00` } : depuisRdv(r);
+  return `<a class="row rdv avr" href="#/journal" data-avenir-ev="${esc(r.id)}" ${attrPreparer(v)} title="Préparer ce rendez-vous">${inner}</a>`;
 }
 function prepaRow(p) {
   const d = S.data;
   const pj = p.projets.map((id) => d.projetsNoms?.[id]).find(Boolean);
-  const when = p.date ? `${fd(p.date)}${/T/.test(p.date) ? " à " + new Date(p.date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h ") : ""}` : "";
-  return `<a class="row" href="#/journal/${esc(p.id)}" data-prepa-row="${esc(p.id)}"><span class="ifmt sm">${ic("note", "ic-sm")}</span>
-    <div class="rm"><div class="rt">${esc(p.titre)}</div><div class="rs">${esc(when)}</div>
+  const h = p.date && /T/.test(p.date) ? hmParis(p.date) : "";
+  return `<a class="row rdv avr" href="#/journal/${esc(p.id)}" data-prepa-row="${esc(p.id)}"><span class="rdv-h">${esc(h) || ic("note", "ic-sm")}</span>
+    <div class="rm"><div class="rt">${esc(p.titre)}</div>
     <div class="chips" style="margin-top:6px"><span class="chip prepa">Prépa</span>${pj ? `<span class="chip pj">${ic("folder", "ic-sm")}${esc(pj)}</span>` : ""}${p.contacts.length ? `<span class="chip">${p.contacts.length} contact${p.contacts.length > 1 ? "s" : ""}</span>` : ""}</div></div></a>`;
 }
 

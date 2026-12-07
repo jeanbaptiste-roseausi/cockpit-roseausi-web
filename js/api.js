@@ -225,7 +225,8 @@ export const googleAuthApi = {
   delier: () => call("google-auth", "/delier", { method: "POST", body: {} }),
 };
 export const googleApi = {
-  agenda: (frais = false) => call("google", `/agenda${frais ? "?frais=1" : ""}`),
+  // jours (07/12/2026) : 3 par défaut (Ma journée), 14 pour « À venir » du Journal. Agenda principal et agenda P&C.
+  agenda: (frais = false, jours = null) => { const q = [jours ? `jours=${jours}` : "", frais ? "frais=1" : ""].filter(Boolean).join("&"); return call("google", `/agenda${q ? "?" + q : ""}`); },
   aTraiter: (frais = false) => call("google", `/a-traiter${frais ? "?frais=1" : ""}`),
   contact: (id) => call("google", `/echanges?contact=${encodeURIComponent(id)}`),
   journal: (depuis) => call("google", `/echanges${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`),

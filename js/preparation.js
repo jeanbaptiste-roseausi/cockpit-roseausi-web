@@ -64,6 +64,9 @@ export function boutonRdv(r, { cls = "btn sm" } = {}) {
   return `<button type="button" class="${cls}" data-prep="${retenir(depuisRdv(r))}">${ic("note", "ic-sm")}Préparer</button>`;
 }
 
+/** Attribut d'un élément qui ouvre le formulaire prérempli (ligne « À venir » du Journal, 07/12/2026). */
+export const attrPreparer = (v = {}) => `data-prep="${retenir(v)}"`;
+
 /** Bouton « Préparer une réunion » d'un écran ou d'une fiche, avec son préremplissage. */
 export function boutonPreparer(v = {}, { cls = "btn sm", label = "Préparer une réunion" } = {}) {
   return `<button type="button" class="${cls}" data-prep="${retenir(v)}">${ic("note", "ic-sm")}${esc(label)}</button>`;

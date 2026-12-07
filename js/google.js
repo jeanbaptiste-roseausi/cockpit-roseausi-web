@@ -59,6 +59,16 @@ export function gstate(e, { quoi = "Google" } = {}) {
 const FICHE = { contacts: ["contacts", "users"], pistes: ["pistes", "target"], projets: ["projets", "folder"] };
 export const ficheChip = (f) => { const [v, i] = FICHE[f.base] || ["contacts", "users"]; return `<a class="chip ${f.base === "projets" ? "pj" : f.base === "pistes" ? "pi" : ""}" href="#/${v}/${f.id}" title="${f.par ? esc("Relié par " + f.par) : ""}">${ic(i, "ic-sm")}${esc(f.nom)}</a>`; };
 
+/** Puce de l'agenda d'origine (07/12/2026) : « P&C » pour l'agenda Passerelles et Compétences, rien pour le principal. */
+export const agendaChip = (r) => r?.agenda === "pc" ? `<span class="chip agpc" title="Agenda Passerelles et Compétences">P&amp;C</span>` : "";
+/** Agendas non lus (07/12/2026) : une phrase, les autres rendez-vous restent affichés. */
+export function agendasNonLus(d) {
+  const l = d?.nonLus || [];
+  if (!l.length) return "";
+  const noms = l.map((n) => "l'" + n).join(" et ");
+  return `<div class="gnote warn" data-nonlus>${ic("alert", "ic-sm")}<span>${esc(noms.charAt(0).toUpperCase() + noms.slice(1))} ${l.length > 1 ? "n'ont pas pu être lus" : "n'a pas pu être lu"}. Les autres rendez-vous sont affichés. <button class="lnk" data-gretry>Réessayer</button></span></div>`;
+}
+
 const JOURS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
 export function jourLabel(iso, today) {
   if (iso === today) return "Aujourd'hui";
@@ -72,7 +82,7 @@ export function rdvRow(r) {
   const h = r.journee ? "Journée" : `${hm(r.debut)}${r.fin ? `<small>${hm(r.fin)}</small>` : ""}`;
   const ext = r.participants.filter((p) => !p.contact).length;
   return `<div class="row rdv"><span class="rdv-h">${h}</span><div class="rm"><div class="rt">${r.lien ? `<a class="lnk ttl" href="${esc(r.lien)}" target="_blank" rel="noopener">${esc(r.titre)}</a>` : esc(r.titre)}</div>
-    <div class="chips" style="margin-top:6px">${r.fiches.map(ficheChip).join("")}${ext ? `<span class="chip">${ext} autre${ext > 1 ? "s" : ""} participant${ext > 1 ? "s" : ""}</span>` : ""}${r.reponse === "needsAction" ? `<span class="chip st-attente">À répondre</span>` : r.reponse === "tentative" ? `<span class="chip">Peut-être</span>` : ""}${!r.fiches.length ? `<span class="chip dash">Aucune fiche reliée</span>` : ""}</div>
+    <div class="chips" style="margin-top:6px">${agendaChip(r)}${r.fiches.map(ficheChip).join("")}${ext ? `<span class="chip">${ext} autre${ext > 1 ? "s" : ""} participant${ext > 1 ? "s" : ""}</span>` : ""}${r.reponse === "needsAction" ? `<span class="chip st-attente">À répondre</span>` : r.reponse === "tentative" ? `<span class="chip">Peut-être</span>` : ""}${!r.fiches.length ? `<span class="chip dash">Aucune fiche reliée</span>` : ""}</div>
     ${r.lieu ? `<div class="rs clamp2">${esc(r.lieu)}</div>` : ""}</div>
     <div class="rr">${boutonRdv(r)}${r.visio ? `<a class="btn sm" href="${esc(r.visio)}" target="_blank" rel="noopener">Visio</a>` : ""}</div></div>`;
 }
@@ -282,7 +292,7 @@ export function bindGoogleEvents(root) {
     if (e.target.closest("[data-gvoir-ign]")) { A.voirIgnores = !A.voirIgnores; renderA(); }
     const rt = e.target.closest("[data-gretablir]")?.dataset.gretablir;
     if (rt) { e.target.closest("[data-gretablir]").disabled = true; retablirMail(rt); }
-    if (e.target.closest("[data-gretry]")) { for (const [, v] of store) if (v.error) { v.at = 0; v.rerender?.(); } }
+    if (e.target.closest("[data-gretry]")) { for (const [, v] of store) if (v.error || v.data?.nonLus?.length) { v.at = 0; v.rerender?.(); } }
   });
   root.addEventListener("change", (e) => {
     if (e.target.closest("[data-afc]")) { A.f.contacts = e.target.checked; renderA(); }
