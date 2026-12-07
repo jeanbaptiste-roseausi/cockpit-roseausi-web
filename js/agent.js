@@ -26,6 +26,7 @@
 import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast, setAgentHook } from "./ui.js";
 import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
+import { accepte, reduire, MAX_IMAGES } from "./images.js";
 
 // Agent sans puces de mode (02/12/2026) : un seul champ, l'agent déduit du message s'il répond, agit ou rédige.
 // Les anciens messages gardent l'étiquette de leur mode, pour rester lisibles.
@@ -70,7 +71,9 @@ const ouvert = () => (tel() ? ouvertTel : !!PREF.ouvert);
 // ---------------------------------------------------------------------------------------------
 // État par fil : clé = identifiant de la fiche, ou « ecran:<vue> » pour le fil d'un écran.
 const F = new Map();
-const st = (k) => F.get(k) ?? F.set(k, { fil: null, info: null, busy: false, err: "", draft: "", prog: "", attente: "", arret: false, enCours: null, etapes: [] }).get(k);
+// Saisie pendant la réflexion (07/12/2026) : imgs = images du brouillon (réduites, prêtes à partir) ; file = message
+// mis en attente pendant un échange ({ c, texte, images, ecran }), un seul par fil, qui part tout seul à la réponse.
+const st = (k) => F.get(k) ?? F.set(k, { fil: null, info: null, busy: false, err: "", draft: "", imgs: [], file: null, prog: "", attente: "", arret: false, enCours: null, etapes: [] }).get(k);
 // Étapes en direct (27/11/2026) : gardées par réponse de l'agent, repliées sous « N étapes » (le temps de la session).
 const ETAPES = new Map();
 const DECOCHE = new Map(); // geste groupé → lignes décochées
@@ -303,9 +306,17 @@ function groupeHTML(g, s) {
     </div></div>`;
 }
 
+/** Vignettes des images d'un message de Jean-Baptiste (07/12/2026) : un clic ouvre l'image en grand. */
+function imagesHTML(l) {
+  if (!Array.isArray(l) || !l.length) return "";
+  return `<span class="ag-imgs">${l.map((i, n) => i.url
+    ? `<button type="button" class="ag-img" data-ag-zoom="${esc(i.url)}" aria-label="Agrandir l'image ${n + 1}" title="Agrandir"><img src="${esc(i.url)}" alt="Image ${n + 1} jointe" loading="lazy"></button>`
+    : `<span class="ag-img perdue" title="Cette image n'a pas pu être gardée">${ic("alert", "ic-sm")}Image non gardée</span>`).join("")}</span>`;
+}
+
 function messageHTML(e, s) {
   if (e.auteur === "jb") {
-    return `<div class="ag-m me">${ANCIENS[e.type_message] || e.ecran ? `<span class="it">${esc([ANCIENS[e.type_message], e.ecran].filter(Boolean).join(" · "))}</span>` : ""}<span class="ag-txt">${esc(e.texte)}</span>${e.type_message === "livrable" && e.statut === "lot4" ? `<span class="ag-lot4">${ic("book", "ic-sm")}Enregistrée avant les livrables à la demande</span>` : ""}<span class="ag-when">${esc(heure(e.cree_le))}</span></div>`;
+    return `<div class="ag-m me">${ANCIENS[e.type_message] || e.ecran ? `<span class="it">${esc([ANCIENS[e.type_message], e.ecran].filter(Boolean).join(" · "))}</span>` : ""}${imagesHTML(e.images)}${e.texte ? `<span class="ag-txt">${esc(e.texte)}</span>` : ""}${e.type_message === "livrable" && e.statut === "lot4" ? `<span class="ag-lot4">${ic("book", "ic-sm")}Enregistrée avant les livrables à la demande</span>` : ""}<span class="ag-when">${esc(heure(e.cree_le))}</span></div>`;
   }
   // Éditeur (30/11/2026) : la note « Mail modifié par toi » porte la carte de la nouvelle version.
   const cartesNote = e.auteur === "note" ? (e.actions || []).filter((a) => a.genre === "mail" && a.statut !== "refusee").map(mailHTML).join("") : "";
@@ -413,7 +424,18 @@ function liveHTML(s) {
   return `${l.length ? `<ol class="ag-live-steps">${l.map((e, k) => etapeLi(e, k === enCours)).join("")}</ol>` : ""}<p class="ag-think"><span class="ag-dots" aria-hidden="true"><i></i><i></i><i></i></span>${esc(msg)}</p>`;
 }
 /** Le message de Jean-Baptiste, affiché dès l'envoi, avant la réponse du serveur. */
-const enCoursHTML = (s) => s.enCours ? messageHTML({ auteur: "jb", texte: s.enCours.texte, ecran: s.enCours.ecran, cree_le: s.enCours.cree_le }, s) : "";
+const enCoursHTML = (s) => s.enCours ? messageHTML({ auteur: "jb", texte: s.enCours.texte, images: s.enCours.images, ecran: s.enCours.ecran, cree_le: s.enCours.cree_le }, s) : "";
+/** Message mis en attente pendant la réflexion : une ligne discrète sous la bulle, avec Modifier et Retirer. */
+function fileHTML(s) {
+  const q = s.file;
+  if (!q) return "";
+  const n = q.images.length;
+  const quoi = [q.texte ? `« ${q.texte.length > 90 ? q.texte.slice(0, 90) + "…" : q.texte} »` : "", n ? `${n} image${n > 1 ? "s" : ""}` : ""].filter(Boolean).join(" et ");
+  return `<div class="ag-file" data-ag-file aria-live="polite"><p>${ic("info", "ic-sm")}<span>Ton message partira quand l'agent aura fini.${quoi ? ` <span class="ag-file-q">${esc(quoi)}</span>` : ""}</span></p>
+    <span class="ag-file-b"><button class="btn sm ghost" type="button" data-ag-file="modifier">${ic("pen", "ic-sm")}Modifier</button><button class="btn sm ghost" type="button" data-ag-file="retirer">${ic("close", "ic-sm")}Retirer</button></span></div>`;
+}
+/** Images du brouillon, au-dessus de la saisie, chacune avec sa croix. */
+const pjHTML = (s) => s.imgs.length ? `<div class="ag-pj" aria-label="Images jointes au message">${s.imgs.map((im, n) => `<span class="ag-pj-i"><img src="${esc(im.url)}" alt="Image ${n + 1} à envoyer"><button type="button" class="ag-pj-x" data-ag-pj-retirer="${n}" aria-label="Retirer l'image ${n + 1}" title="Retirer">${ic("close", "ic-sm")}</button></span>`).join("")}</div>` : "";
 
 const suggestions = (c) => c.type !== "ecran" ? SUGG[c.type] || SUGG.autre : SUGG[c.view] || SUGG.autre;
 
@@ -444,7 +466,7 @@ function filHTML(c, s, ou) {
     : s.fil === "erreur" ? `<div class="banner">${ic("alert", "ic-sm")}<span>Fil indisponible pour l'instant. <button class="lnk" data-ag-relire="1">Réessayer</button></span></div>`
     : s.fil.length || s.enCours ? s.fil.map((e) => messageHTML(e, s)).join("")
     : `${intro}<div class="ag-sugg">${suggestions(c).map((t, n) => `<button class="chip" type="button" data-ag-sugg="${n}">${esc(t)}</button>`).join("")}</div>`;
-  const live = s.busy ? `${enCoursHTML(s)}<div class="ag-m bot live" data-ag-live aria-live="polite">${liveHTML(s)}</div>` : "";
+  const live = s.busy ? `${enCoursHTML(s)}<div class="ag-m bot live" data-ag-live aria-live="polite">${liveHTML(s)}</div>${fileHTML(s)}` : "";
   // Clore, Agent neuf (fiche) ou Nouveau fil (écran) : quand le fil a des messages et n'est pas occupé.
   const aDesMessages = Array.isArray(s.fil) && s.fil.some((e) => e.auteur !== "note");
   const outils = aDesMessages && !s.busy && !s.prog ? (c.type === "ecran" || c.type === "mail"
@@ -456,10 +478,12 @@ function filHTML(c, s, ou) {
     <div class="ag-top">${outils}${cumul}${modeBtn}</div>${sansCle}${plafond}
     <div class="ag-list" id="ag-list">${list}${live}${prog}</div>
     ${s.err ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(s.err)}</span></div>` : ""}
-    <form class="ag-form on" data-ag-form="1">
+    <form class="ag-form on${s.busy ? " occupe" : ""}" data-ag-form="1">
+      ${pjHTML(s)}
       <label class="sr" for="ag-in">Ton message à l'agent</label>
-      <textarea id="ag-in" rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(tel() ? PH_TEL : PH)}" ${s.busy ? "disabled" : ""}>${esc(s.draft)}</textarea>
-      <div class="ag-foot">${tel() ? "" : `<span class="small muted ag-kbd">Entrée pour envoyer, Alt + Entrée pour aller à la ligne</span>`}${s.busy ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button>` : `<button class="btn sm pri" type="submit" ${s.busy ? "disabled" : ""}>Envoyer</button>`}</div>
+      <textarea id="ag-in" rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(s.busy ? (tel() ? "Ton message suivant" : "Écris la suite, elle partira quand l'agent aura fini.") : tel() ? PH_TEL : PH)}">${esc(s.draft)}</textarea>
+      <input type="file" id="ag-file" class="sr" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" aria-hidden="true">
+      <div class="ag-foot"><button class="btn sm ghost ag-joindre" type="button" data-ag-joindre="1" title="Joindre une image" aria-label="Joindre une image">${ic("clip", "ic-sm")}</button>${tel() ? "" : `<span class="small muted ag-kbd">${s.busy ? "Entrée met ton message en attente" : "Entrée pour envoyer, Alt + Entrée pour aller à la ligne"}</span>`}${s.busy ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button><button class="btn sm pri" type="submit" data-ag-apres="1">Envoyer après</button>` : `<button class="btn sm pri" type="submit">Envoyer</button>`}</div>
     </form></div>`;
 }
 
@@ -565,35 +589,121 @@ const ficheModifiee = () => window.dispatchEvent(new CustomEvent("cockpit:fiche-
 // ---------------------------------------------------------------------------------------------
 // Gestes
 
-async function envoyer(texte) {
-  const c = cible();
+/**
+ * Envoi d'un message. Sans argument, le texte et les images de la saisie ; une chaîne, un message préparé par le cockpit
+ * (lancerMessage, preparerReponse) ; un objet, le message mis en attente qui part à la fin de l'échange.
+ * Saisie pendant la réflexion (07/12/2026) : pendant un échange, la saisie reste active et Envoyer (ou Entrée) met le
+ * message en attente, un seul par fil. Il part tout seul dès la réponse ; si l'échange échoue ou est arrêté, il revient
+ * dans la saisie sans partir.
+ */
+async function envoyer(msg) {
+  const q = msg && typeof msg === "object" ? msg : null;
+  const c = q?.c ?? cible();
   const s = st(c.key);
-  const t = (typeof texte === "string" ? texte : $("#ag-in")?.value ?? s.draft).trim();
-  if (!t || s.busy) return;
+  const deSaisie = msg === undefined;
+  const t = (q ? q.texte : typeof msg === "string" ? msg : $("#ag-in")?.value ?? s.draft).trim();
+  const imgs = q ? q.images : deSaisie ? s.imgs.slice() : [];
+  if (!t && !imgs.length) return;
+  if (s.busy) { if (deSaisie) mettreEnAttente(c, s, t, imgs); return; }
   // Comme un chat (27/11/2026) : la saisie se vide et le message s'affiche tout de suite, suivi des étapes de
   // l'agent au fur et à mesure. Si l'échange échoue, le texte revient dans la saisie.
-  const ecran = c.type === "ecran" ? ecranCourant(c) : null;
-  s.busy = true; s.arret = false; s.attente = ""; s.err = ""; s.draft = "";
-  s.enCours = { texte: t, ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
+  const ecran = q ? q.ecran : c.type === "ecran" ? ecranCourant(c) : null;
+  s.busy = true; s.arret = false; s.attente = ""; s.err = "";
+  // Le message en attente qui part laisse la saisie telle quelle (Jean-Baptiste a pu commencer le suivant).
+  if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of document.querySelectorAll("#ag-in")) ta.value = ""; }
+  s.enCours = { texte: t, images: imgs.map((i) => ({ url: i.url, media_type: i.media_type })), ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
   s.etapes = [];
   if (Array.isArray(s.fil) === false) s.fil = [];
-  for (const ta of document.querySelectorAll("#ag-in")) ta.value = "";
-  paint(true);
+  if (cible().key === c.key) paint(true);
   const onEtape = etapeRecue(c, s);
-  let echec = false;
+  const images = imgs.map((i) => ({ media_type: i.media_type, data: i.data }));
+  let echec = false, arrete = false;
   try {
-    const r = c.type === "ecran" ? await agentApi.envoyerEcran(c.view, t, ecran, onEtape) : await agentApi.envoyer(c.type, c.id, t, onEtape);
+    const r = c.type === "ecran" ? await agentApi.envoyerEcran(c.view, t, ecran, onEtape, images) : await agentApi.envoyer(c.type, c.id, t, onEtape, images);
     s.fil = r.fil; s.info = r;
     if (r.reponse?.id && s.etapes.length) ETAPES.set(r.reponse.id, s.etapes.slice());
     if (r.reponse?.statut === "erreur") echec = true;
+    if (r.reponse?.statut === "arrete") arrete = true;
     if (r.ecrit) ficheModifiee();
   } catch (e) { s.err = e.message || "L'agent n'a pas pu répondre."; echec = true; }
-  // Échec : le texte revient dans la saisie (s'il n'a pas déjà été remplacé).
-  if (echec && !s.draft) s.draft = t;
+  arrete = arrete || s.arret;
+  // Échec : le texte et les images reviennent dans la saisie.
+  if (echec) revenir(s, { texte: t, images: imgs });
   s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = [];
+  const suite = finEchange(s, !echec && !arrete);
   if (cible().key === c.key) paint(true);
   // Le serveur a pu garder la demande avant l'échec : le fil est relu pour l'afficher tel qu'il est.
   if (echec) charger(c, true, true);
+  if (suite) envoyer(suite);
+}
+
+/** Fin d'un échange : le message en attente est rendu pour partir (succès) ou revient dans la saisie (échec, arrêt). */
+function finEchange(s, ok) {
+  const q = s.file;
+  s.file = null;
+  if (!q) return null;
+  if (ok) return q;
+  revenir(s, q);
+  return null;
+}
+
+/** Remet un message dans la saisie, devant ce qui y est déjà ; quatre images au plus. */
+function revenir(s, m) {
+  s.draft = [m.texte, s.draft].filter((x) => x && x.trim()).join("\n");
+  const tout = [...(m.images || []), ...s.imgs];
+  if (tout.length > MAX_IMAGES) toast(`Quatre images au plus par message. ${tout.length - MAX_IMAGES} image${tout.length - MAX_IMAGES > 1 ? "s ont" : " a"} été laissée${tout.length - MAX_IMAGES > 1 ? "s" : ""} de côté.`, "err");
+  s.imgs = tout.slice(0, MAX_IMAGES);
+}
+
+/** Pendant un échange : le message part en attente. Un second s'ajoute à la ligne au premier. */
+function mettreEnAttente(c, s, t, imgs) {
+  const ecran = c.type === "ecran" ? ecranCourant(c) : null;
+  if (s.file) {
+    if (s.file.images.length + imgs.length > MAX_IMAGES) { toast("Quatre images au plus par message. Retire une image avant d'ajouter celui-ci.", "err"); return; }
+    s.file = { ...s.file, texte: [s.file.texte, t].filter(Boolean).join("\n"), images: [...s.file.images, ...imgs], ecran: ecran ?? s.file.ecran };
+  } else s.file = { c, texte: t, images: imgs, ecran };
+  s.draft = ""; s.imgs = [];
+  for (const ta of document.querySelectorAll("#ag-in")) ta.value = "";
+  paint(true);
+}
+
+/** Modifier ou Retirer le message en attente. Modifier le remet dans la saisie, Retirer l'efface. */
+function gesteFile(g) {
+  const c = cible(), s = st(c.key);
+  const q = s.file;
+  if (!q) return;
+  s.file = null;
+  if (g === "modifier") revenir(s, q);
+  paint(true);
+  if (g === "modifier") { const ta = $("#ag-in"); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
+}
+
+/** Images collées, déposées ou choisies : réduites puis ajoutées au brouillon du fil, quatre au plus. */
+async function ajouterImages(files) {
+  const c = cible(), s = st(c.key);
+  const ok = files.filter(accepte);
+  if (ok.length < files.length) toast("Format non pris en charge. PNG, JPEG, WebP ou GIF seulement.", "err");
+  if (s.imgs.length + ok.length > MAX_IMAGES) toast("Quatre images au plus par message.", "err");
+  for (const f of ok) {
+    if (s.imgs.length >= MAX_IMAGES) break;
+    try { const im = await reduire(f); if (s.imgs.length < MAX_IMAGES) s.imgs.push(im); }
+    catch { toast("Cette image ne se lit pas. Essaie une capture ou une photo.", "err"); }
+  }
+  if (cible().key === c.key) paint(true);
+}
+
+/** Image en grand, par-dessus la page : un clic ou Échap la ferme. */
+function zoom(url) {
+  const d = document.createElement("div");
+  d.className = "ag-zoom";
+  d.setAttribute("role", "dialog"); d.setAttribute("aria-label", "Image en grand");
+  d.innerHTML = `<img src="${esc(url)}" alt="Image jointe en grand"><button type="button" class="btn sm ag-zoom-x" aria-label="Fermer">${ic("close", "ic-sm")}Fermer</button>`;
+  const fermer = () => { d.remove(); document.removeEventListener("keydown", esc_, true); };
+  const esc_ = (e) => { if (e.key === "Escape") { e.stopPropagation(); fermer(); } };
+  d.addEventListener("click", fermer);
+  document.addEventListener("keydown", esc_, true);
+  document.body.append(d);
+  d.querySelector("button").focus();
 }
 
 /** Une étape reçue du serveur : seule la bulle en direct est redessinée, la saisie n'est pas touchée. */
@@ -623,8 +733,12 @@ async function cloreFil(neuf) {
     if (r.reponse?.id && s.etapes.length) ETAPES.set(r.reponse.id, s.etapes.slice());
     if (r.ecrit) ficheModifiee();
   } catch (e) { s.err = e.message || "La clôture n'a pas abouti."; }
+  const ok = !s.err && !s.arret;
   s.busy = false; s.arret = false; s.attente = ""; s.etapes = [];
-  if (cible().key === c.key) paint();
+  // Un message tapé pendant la clôture part ensuite, ou revient dans la saisie si elle n'a pas abouti.
+  const suite = finEchange(s, ok);
+  if (cible().key === c.key) paint(true);
+  if (suite) envoyer(suite);
 }
 
 /** Écran : Nouveau fil, sans consolidation. */
@@ -907,6 +1021,14 @@ function bindFil(root) {
     if (cl) { cloreFil(cl.dataset.agClore === "neuf"); return; }
     if (e.target.closest("[data-ag-nouveau]")) { nouveauFil(); return; }
     if (e.target.closest("[data-ag-arreter]")) { arreter(); return; }
+    // Saisie pendant la réflexion et images (07/12/2026).
+    const fq = e.target.closest("button[data-ag-file]");
+    if (fq) { gesteFile(fq.dataset.agFile); return; }
+    const px = e.target.closest("[data-ag-pj-retirer]");
+    if (px) { s.imgs.splice(Number(px.dataset.agPjRetirer), 1); paint(true); return; }
+    if (e.target.closest("[data-ag-joindre]")) { e.target.closest(".ag")?.querySelector("#ag-file")?.click(); return; }
+    const zm = e.target.closest("[data-ag-zoom]");
+    if (zm) { zoom(zm.dataset.agZoom); return; }
     const me = e.target.closest("[data-mail-envoyer]");
     if (me) { gesteMail("envoyer", Number(me.dataset.mailEnvoyer)); return; }
     const ma = e.target.closest("[data-mail-annuler]");
@@ -965,6 +1087,37 @@ function bindFil(root) {
     paint();
   });
   root.addEventListener("input", (e) => { if (e.target.id === "ag-in") { st(cible().key).draft = e.target.value; grandir(e.target); } });
+  // Images (07/12/2026) : choisies par le trombone (photothèque et appareil photo sur iPhone), collées, déposées.
+  root.addEventListener("change", (e) => {
+    if (e.target.id !== "ag-file") return;
+    const l = [...(e.target.files || [])];
+    e.target.value = "";
+    if (l.length) ajouterImages(l);
+  });
+  root.addEventListener("paste", (e) => {
+    if (e.target.id !== "ag-in") return;
+    const d = e.clipboardData;
+    const l = [...(d?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
+    const fichiers = l.length ? l : [...(d?.files || [])];
+    if (!fichiers.length) return;
+    // Une capture seule : rien à coller comme texte. Texte et image ensemble : le texte se colle aussi.
+    if (!d.getData("text/plain")) e.preventDefault();
+    ajouterImages(fichiers);
+  });
+  const fichiersGlisses = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  root.addEventListener("dragover", (e) => {
+    const f = e.target.closest?.(".ag-form");
+    if (!f || !fichiersGlisses(e)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "copy"; f.classList.add("depot");
+  });
+  root.addEventListener("dragleave", (e) => { const f = e.target.closest?.(".ag-form"); if (f && !f.contains(e.relatedTarget)) f.classList.remove("depot"); });
+  root.addEventListener("drop", (e) => {
+    const f = e.target.closest?.(".ag-form");
+    if (!f || !fichiersGlisses(e)) return;
+    e.preventDefault(); f.classList.remove("depot");
+    const l = [...(e.dataTransfer.files || [])];
+    if (l.length) ajouterImages(l);
+  });
   root.addEventListener("submit", (e) => { if (e.target.closest("[data-ag-form]")) { e.preventDefault(); envoyer(); } });
   // Saisie (30/11/2026) : sur ordinateur, Entrée envoie, Alt + Entrée et Maj + Entrée vont à la ligne (à la position du
   // curseur), Ctrl + Entrée envoie toujours. Rien pendant une composition de saisie (accents, IME). Sur téléphone,

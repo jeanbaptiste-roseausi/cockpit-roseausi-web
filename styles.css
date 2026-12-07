@@ -1489,3 +1489,30 @@ body.prep-on { overflow: hidden; }
 .ev .evtag { display: inline-block; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 8px; margin-right: 3px; background: var(--surface); color: var(--teal-strong); }
 .ev .evtag.pc { color: var(--st-violet); }
 button.ev { font: inherit; text-align: left; }
+
+/* Fils Agent, saisie pendant la réflexion et images (07/12/2026) */
+.ag-joindre { padding-inline: 10px; }
+.ag-joindre .ic { margin: 0; }
+.ag-form.depot textarea { border-color: var(--teal); border-style: dashed; background: var(--teal-bg, var(--surface)); }
+.ag-pj { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
+.ag-pj-i { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-strong); background: var(--surface); flex: none; }
+.ag-pj-i img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-pj-x { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .62); color: #fff; cursor: pointer; padding: 0; }
+.ag-pj-x .ic { width: 14px; height: 14px; }
+.ag-imgs { display: flex; flex-wrap: wrap; gap: 6px; }
+.ag-img { width: 88px; height: 88px; padding: 0; border: 1px solid rgba(255, 255, 255, .45); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: zoom-in; flex: none; }
+.ag-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ag-img.perdue { width: auto; height: auto; display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 12px; cursor: default; color: var(--on-teal); background: transparent; }
+.ag-file { align-self: flex-end; max-width: 92%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; font-size: 12.5px; color: var(--ink-muted); }
+.ag-file p { margin: 0; display: flex; gap: 6px; align-items: flex-start; }
+.ag-file p .ic { margin-top: 2px; flex: none; }
+.ag-file-q { color: var(--ink-subtle); overflow-wrap: anywhere; }
+.ag-file-b { display: inline-flex; gap: 4px; }
+.ag-zoom { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .82); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; cursor: zoom-out; }
+.ag-zoom img { max-width: 100%; max-height: calc(100% - 60px); object-fit: contain; border-radius: 6px; background: #fff; }
+@media (max-width: 900px) {
+  .ag-form.occupe { grid-template-columns: minmax(0, 1fr); }
+  .ag-form.occupe .ag-joindre { margin-right: auto; }
+  .ag-form .ag-foot .ag-joindre { min-width: 46px; justify-content: center; }
+  .ag-img { width: 72px; height: 72px; }
+}

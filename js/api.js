@@ -151,12 +151,13 @@ export const reseauApi = {
 export const agentApi = {
   fil: (type, id) => call("agent", `/${type}/${id}`),
   fraicheur: (type, id, force = false) => call("agent", `/fraicheur/${type}/${id}${force ? "?force=1" : ""}`),
-  envoyer: (type, id, texte, onEtape) => callFlux("agent", `/${type}/${id}`, { texte }, onEtape),
+  // Images (07/12/2026) : [{ media_type, data }] en base64, réduites par la page ; absentes, l'appel reste texte seul.
+  envoyer: (type, id, texte, onEtape, images) => callFlux("agent", `/${type}/${id}`, { texte, ...(images?.length ? { images } : {}) }, onEtape),
   annuler: (n) => call("agent", `/action/${n}/annuler`, { method: "POST", body: {} }),
   appliquer: (n) => call("agent", `/action/${n}/appliquer`, { method: "POST", body: {} }),
   // Agent d'écran (lot 3 bis ; un fil par écran depuis le 26/11/2026, soir) et gestes groupés.
   filEcran: (vue) => call("agent", `/ecran/${vue}`),
-  envoyerEcran: (vue, texte, ecran, onEtape) => callFlux("agent", `/ecran/${vue}`, { texte, ecran }, onEtape),
+  envoyerEcran: (vue, texte, ecran, onEtape, images) => callFlux("agent", `/ecran/${vue}`, { texte, ecran, ...(images?.length ? { images } : {}) }, onEtape),
   groupe: (n, geste, body = {}) => call("agent", `/groupe/${n}/${geste}`, { method: "POST", body }),
   // Mémoire dans la fiche (27/11/2026) : Clore et Agent neuf (fiche), Nouveau fil (écran), Arrêter (les deux).
   clore: (type, id, neuf = false, onEtape) => callFlux("agent", `/${type}/${id}/${neuf ? "neuf" : "clore"}`, {}, onEtape),
