@@ -1402,3 +1402,25 @@ body.prep-on { overflow: hidden; }
 .prep-ro { border-left: 3px solid var(--teal-50); padding-left: 12px; }
 .prep-sec + .prep-sec { margin-top: 18px; }
 .jprep-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Fiche mail (07/12/2026, web/js/mail.js) : fil Gmail lu dans le cockpit, messages du plus ancien au plus récent.
+   Texte entier avec ses retours à la ligne, coupé aux mots très longs (adresses, liens) : aucun défilement
+   horizontal, même à 375 px. */
+.mail-dh h1.mail-sujet { overflow-wrap: anywhere; }
+.mail-dh .dact .pri { order: -1; }
+.mail-dh ~ .banner { margin-top: 12px; }
+.mail-fil { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; min-width: 0; }
+.mmsg { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); padding: 12px 14px; min-width: 0; }
+.mmsg.moi { border-left: 3px solid var(--teal-50); }
+.mmsg.dernier { border-color: var(--line-strong); }
+.mmsg-h { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; }
+.mmsg-de { min-width: 0; overflow-wrap: anywhere; }
+.mmsg-le { color: var(--ink-muted); font-size: 13px; white-space: nowrap; }
+.mmsg-a { margin: 4px 0 0; overflow-wrap: anywhere; }
+.mmsg-t { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font-size: 15px; line-height: 1.55; }
+.mail-pers .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.gfil .rr { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 900px) {
+  .mail-dh .dact .btn { flex: 1 1 auto; justify-content: center; }
+  .mmsg { padding: 10px 12px; }
+}

@@ -159,6 +159,7 @@ export const agentApi = {
   // Mémoire dans la fiche (27/11/2026) : Clore et Agent neuf (fiche), Nouveau fil (écran), Arrêter (les deux).
   clore: (type, id, neuf = false, onEtape) => callFlux("agent", `/${type}/${id}/${neuf ? "neuf" : "clore"}`, {}, onEtape),
   nouveauFil: (vue) => call("agent", `/ecran/${vue}/nouveau`, { method: "POST", body: {} }),
+  nouveauFilMail: (fil) => call("agent", `/mail/${encodeURIComponent(fil)}/nouveau`, { method: "POST", body: {} }),
   arreter: (type, id) => call("agent", `/${type}/${id}/arreter`, { method: "POST", body: {} }),
   // Livrables à la demande (27/11/2026) : mail rédigé, geste « envoyer », « annuler-envoi » ou « partir ».
   mail: (n, geste) => call("agent", `/mail/${n}/${geste}`, { method: "POST", body: {} }),
@@ -231,6 +232,10 @@ export const googleApi = {
   // Rédaction (27/11/2026) : opérations internes, sans bouton dans l'interface (livrables à la demande, essai réel).
   creerBrouillon: (b) => call("google", "/brouillons", { method: "POST", body: b }),
   envoyerBrouillon: (id) => call("google", `/brouillons/${encodeURIComponent(id)}/envoyer`, { method: "POST", body: {} }),
+  // Fiche mail (07/12/2026) : fil lu à la demande dans Gmail, Ignorer et Rétablir (Annuler).
+  fil: (id, frais = false) => call("google", `/fils/${encodeURIComponent(id)}${frais ? "?frais=1" : ""}`),
+  ignorer: (id) => call("google", `/fils/${encodeURIComponent(id)}/ignorer`, { method: "POST", body: {} }),
+  retablir: (id) => call("google", `/fils/${encodeURIComponent(id)}/retablir`, { method: "POST", body: {} }),
 };
 
 // Préférences de l'utilisateur gardées dans le cockpit (28/11/2026) : menu du téléphone.

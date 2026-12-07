@@ -9,6 +9,7 @@ import { monterCartePlafond } from "./plafond.js";
 import { monterCarteMenu } from "./menu.js";
 import { monterCarteAutomates } from "./sante.js";
 import { boutonRdv } from "./preparation.js";
+import { estFilGmail, ouvrirFicheMail, retablir as retablirMail } from "./mail.js";
 
 // ---------------- Petit magasin des lectures Google (une entrée par bloc) ----------------
 
@@ -31,6 +32,8 @@ export function gread(key, loader, rerender, { frais = false, maxAgeMs = 90_000 
   return e;
 }
 export const gforget = () => store.clear();
+/** Bloc à relire : la prochaine lecture redemande à la fonction, et le bloc affiché est redessiné tout de suite. */
+export function gperime(key) { const e = store.get(key); if (e) { e.at = 0; e.rerender?.(); } }
 
 const hm = (iso) => iso ? new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h ") : "";
 /** Source et heure d'un bloc Google. */
@@ -74,14 +77,18 @@ export function rdvRow(r) {
     <div class="rr">${boutonRdv(r)}${r.visio ? `<a class="btn sm" href="${esc(r.visio)}" target="_blank" rel="noopener">Visio</a>` : ""}</div></div>`;
 }
 
-/** Fil Gmail : objet, expéditeur, extrait, contacts, lien vers Gmail (l'envoi reste dans Gmail). */
-export function filRow(f, { attente = false } = {}) {
+/**
+ * Fil Gmail : objet, expéditeur, extrait, contacts. Un clic sur la ligne ouvre la fiche mail dans le cockpit
+ * (#/<vue>/<fil>, 07/12/2026) ; le bouton Gmail reste. `vue` : écran de départ de la fiche (journee, a-traiter).
+ */
+export function filRow(f, { attente = false, vue = "a-traiter", ignore = false } = {}) {
   const de = f.dernier.deMoi ? "Toi" : (f.dernier.de?.nom || f.dernier.de?.email || "");
-  return `<div class="row gfil"><span class="ifmt sm gm">${ic("mail", "ic-sm")}</span><div class="rm"><div class="rt"><a class="lnk ttl" href="${esc(f.lien)}" target="_blank" rel="noopener">${esc(f.sujet)}</a></div>
+  const href = `#/${vue}/${esc(f.id)}`;
+  return `<div class="row gfil" data-fil="${esc(f.id)}"><span class="ifmt sm gm">${ic("mail", "ic-sm")}</span><div class="rm"><div class="rt"><a class="lnk ttl" href="${href}" title="Lire le mail dans le cockpit">${esc(f.sujet)}</a></div>
     <div class="rs">${esc(de)} · ${esc(fd(f.dernier.le.slice(0, 10)))} à ${esc(hm(f.dernier.le))}${f.nbMessages > 1 ? ` · ${f.nbMessages} messages` : ""}</div>
     ${f.extrait ? `<div class="rs clamp2 muted">${esc(f.extrait)}</div>` : ""}
-    <div class="chips" style="margin-top:6px">${f.contacts.map((c) => ficheChip(c)).join("")}${!f.contacts.length ? `<span class="chip dash">Aucun contact du miroir</span>` : ""}${attente ? `<span class="chip st-attente">${f.joursOuvres} jours ouvrés sans réponse</span>` : ""}</div></div>
-    <div class="rr"><a class="btn sm" href="${esc(f.lien)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Gmail</a></div></div>`;
+    <div class="chips" style="margin-top:6px">${f.contacts.map((c) => ficheChip(c)).join("")}${!f.contacts.length ? `<span class="chip dash">Aucun contact du miroir</span>` : ""}${attente && f.joursOuvres != null ? `<span class="chip st-attente">${f.joursOuvres} jours ouvrés sans réponse</span>` : ""}${f.tache ? `<a class="chip" href="#/todo/${esc(f.tache.id)}" title="Tâche ouverte pour ce mail">${ic("todo", "ic-sm")}${esc(f.tache.nom)}</a>` : ""}${ignore && f.ignoreLe ? `<span class="chip dash">Ignoré le ${esc(fd(f.ignoreLe.slice(0, 10)))}</span>` : ""}</div></div>
+    <div class="rr">${ignore ? `<button class="btn sm" type="button" data-gretablir="${esc(f.id)}">${ic("reset", "ic-sm")}Rétablir</button>` : ""}<a class="btn sm" href="${esc(f.lien)}" target="_blank" rel="noopener" title="Ouvrir dans Gmail">${ic("ext", "ic-sm")}Gmail</a></div></div>`;
 }
 
 // ---------------- Réglages ----------------
@@ -176,13 +183,15 @@ async function delier() {
 
 // ---------------- À traiter (file unique) ----------------
 
-const A = { relire: null, rattacher: null, f: { contacts: false } };
+const A = { relire: null, rattacher: null, f: { contacts: false }, voirIgnores: false };
 let aHost = null;
 
 export const aTraiterView = {
   id: "a-traiter", label: "À traiter", short: "À traiter", icon: "inbox",
   async mount(c) { aHost = c; loadA(); renderA(); },
-  open() {}, close() {},
+  // Fiche mail (07/12/2026) : #/a-traiter/<fil Gmail>.
+  open(id) { if (estFilGmail(id)) ouvrirFicheMail(id); },
+  close() {},
   reload: () => { loadA(true); gread("a-traiter", googleApi.aTraiter, renderA, { frais: true }); renderA(); },
 };
 
@@ -212,12 +221,13 @@ function renderA() {
   const relire = rl ? rl.relire : [];
   const rattacher = rt ? rt.entrees.filter((e) => !e.projets.length && !e.pistes.length).slice(0, 20) : [];
   const n = (m.data ? m.data.fils.length : 0) + relire.length + (rt ? rt.entrees.filter((e) => !e.projets.length && !e.pistes.length).length : 0);
-  aHost.innerHTML = `<p class="small muted" style="margin:0 0 12px">${n} élément${n > 1 ? "s" : ""} à traiter. Chaque bloc dit sa source. Une ligne traitée (mail répondu dans Gmail, tâche relue, entrée rattachée) sort de la file à la lecture suivante.</p>
+  aHost.innerHTML = `<p class="small muted" style="margin:0 0 12px">${n} élément${n > 1 ? "s" : ""} à traiter. Chaque bloc dit sa source. Une ligne traitée sort de la file à la lecture suivante. C'est le cas d'un mail répondu, ignoré ou devenu tâche, d'une tâche relue ou d'une entrée rattachée. Un clic sur un mail l'ouvre dans le cockpit.</p>
     <section class="card"><div class="card-h"><h2>Mails sans réponse</h2>${m.data ? `<span class="count">${fils.length}</span>` : ""}
       ${m.data ? `<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-afc ${A.f.contacts ? "checked" : ""}>Contacts seulement</label>` : ""}</div>
       ${st ?? `<p class="small muted" style="margin-bottom:6px">${esc(m.data.regle)} ${gsrc(m.data)}${m.loading ? ", mise à jour…" : ""}</p>
-        <div class="list">${fils.map((f) => filRow(f, { attente: true })).join("") || `<p class="empty">Aucun mail en attente de réponse depuis deux jours ouvrés.</p>`}</div>
-        <p class="small muted" style="margin-top:6px">Écartés : ${m.data.ecartes.automatiques} envoi${m.data.ecartes.automatiques > 1 ? "s" : ""} automatique${m.data.ecartes.automatiques > 1 ? "s" : ""}, ${m.data.ecartes.repondus} fil${m.data.ecartes.repondus > 1 ? "s" : ""} où tu as répondu, ${m.data.ecartes.recents} trop récent${m.data.ecartes.recents > 1 ? "s" : ""}, sur ${m.data.lus} fils lus.${m.data.plusDe ? " Seuls les 50 fils les plus récents de la boîte sont lus." : ""}</p>`}</section>
+        <div class="list">${fils.map((f) => filRow(f, { attente: true, vue: "a-traiter" })).join("") || `<p class="empty">Aucun mail en attente de réponse depuis deux jours ouvrés.</p>`}</div>
+        ${avecTacheHTML(m.data)}${ignoresHTML(m.data)}
+        <p class="small muted" style="margin-top:6px">${ecartesTexte(m.data)}</p>`}</section>
     <div class="grid2" style="margin-top:14px">
     <section class="card"><div class="card-h"><h2>À relire</h2>${rl ? `<span class="count">${relire.length}</span>` : ""}<a class="lnk" href="#/todo">TO DO</a></div>
       <p class="small muted" style="margin-bottom:6px">Tâches TO DO à l'état « Prêt à relire », depuis le miroir de Notion.</p>
@@ -228,6 +238,40 @@ function renderA() {
     </div>`;
 }
 
+const pl = (n, un, plusieurs = un + "s") => `${n} ${n > 1 ? plusieurs : un}`;
+
+/** Ligne des fils écartés : envois automatiques, invitations, répondus, ignorés, avec tâche, trop récents (non nuls). */
+export function ecartesTexte(d) {
+  const e = d.ecartes;
+  const parts = [
+    [e.automatiques, "envoi automatique", "envois automatiques"],
+    [e.invitations ?? 0, "invitation d'agenda", "invitations d'agenda"],
+    [e.repondus, "fil où tu as répondu", "fils où tu as répondu"],
+    [e.ignores ?? 0, "mail ignoré", "mails ignorés"],
+    [e.avecTache ?? 0, "fil avec une tâche ouverte", "fils avec une tâche ouverte"],
+    [e.recents, "trop récent", "trop récents"],
+  ].filter(([n]) => n > 0).map(([n, un, plusieurs]) => pl(n, un, plusieurs));
+  const plus = d.plusDe ? " Seuls les 50 fils les plus récents de la boîte sont lus." : "";
+  return parts.length ? `Écartés : ${parts.join(", ")}, sur ${d.lus} fils lus.${plus}` : `Aucun fil écarté sur ${d.lus} fils lus.${plus}`;
+}
+
+function avecTacheHTML(d) {
+  const l = d.avecTache || [];
+  if (!l.length) return "";
+  return `<details class="more" style="margin-top:8px"><summary>${pl(l.length, "mail suivi par une tâche ouverte", "mails suivis par une tâche ouverte")}</summary>
+    <div class="list">${l.map((f) => filRow(f, { vue: "a-traiter" })).join("")}</div></details>`;
+}
+
+function ignoresHTML(d) {
+  const l = d.ignores || [];
+  if (!l.length) return "";
+  return `<div class="gign" style="margin-top:8px"><button class="lnk" type="button" data-gvoir-ign aria-expanded="${A.voirIgnores}">${A.voirIgnores ? "Masquer les mails ignorés" : `Voir les ${pl(l.length, "mail ignoré", "mails ignorés")}`}</button>
+    ${A.voirIgnores ? `<p class="small muted" style="margin:6px 0">Un mail ignoré revient dans la liste s'il reçoit un nouveau message. Rétablir le remet tout de suite.</p><div class="list">${l.map((f) => filRow(f, { vue: "a-traiter", ignore: true })).join("")}</div>` : ""}</div>`;
+}
+
+// Geste sur une fiche mail (Ignorer, Annuler, tâche) : la liste est relue.
+window.addEventListener("cockpit:mails", () => { if (aHost?.isConnected) renderA(); });
+
 // ---------------- Événements ----------------
 
 export function bindGoogleEvents(root) {
@@ -235,6 +279,9 @@ export function bindGoogleEvents(root) {
     const a = e.target.closest("[data-gact]")?.dataset.gact;
     if (a === "relier") relier();
     if (a === "delier") delier();
+    if (e.target.closest("[data-gvoir-ign]")) { A.voirIgnores = !A.voirIgnores; renderA(); }
+    const rt = e.target.closest("[data-gretablir]")?.dataset.gretablir;
+    if (rt) { e.target.closest("[data-gretablir]").disabled = true; retablirMail(rt); }
     if (e.target.closest("[data-gretry]")) { for (const [, v] of store) if (v.error) { v.at = 0; v.rerender?.(); } }
   });
   root.addEventListener("change", (e) => {

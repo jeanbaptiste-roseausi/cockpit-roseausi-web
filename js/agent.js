@@ -38,6 +38,7 @@ const SUGG = {
   projet: ["Où en est ce projet ?", "Quels engagements des tiers sont en retard ?", "Quelles sont mes prochaines actions sur ce projet ?"],
   piste: ["Où en est cette piste ?", "Quelle est la prochaine action à faire ?", "Qui sont les bons interlocuteurs ?"],
   echange: ["Résume cet échange en cinq lignes", "Quelles actions en découlent pour moi ?", "Qu'est-ce qui a été décidé ?"],
+  mail: ["Prépare la réponse", "Résume ce fil en trois lignes", "Qu'attend-on de moi dans ce mail ?"],
   journee: ["Qu'est-ce qui est le plus urgent aujourd'hui ?", "Décale à lundi mes tâches de vendredi"],
   ensemble: ["Résume la semaine en trois points", "Quels projets demandent mon attention ?"],
   pistes: ["Quelles pistes actives n'ont aucune action ?", "Qui dois-je relancer dans le parcours réseau ?"],
@@ -83,8 +84,11 @@ const ECRANS = ["journee", "ensemble", "pistes", "contacts", "journal", "projets
 const FIL_DE = { reseau: "contacts" };
 
 /** Fil à afficher : celui de la fiche ouverte (contact, tâche, projet, piste, échange), sinon celui de l'écran. */
+// Fiche mail (07/12/2026) : #/a-traiter/<fil Gmail> ; le fil Agent est celui du fil Gmail (clé « mail:<fil> »).
+const FIL_GMAIL = /^[A-Za-z0-9_-]{6,64}$/;
 function cible() {
   const [, v = "journee", id] = (location.hash || "").split("/");
+  if ((v === "a-traiter" || v === "journee") && drawerOuvert() && id && FIL_GMAIL.test(id) && !ID.test(id)) return { type: "mail", id, key: `mail:${id}`, fiche: null, mail: true };
   const fiche = drawerOuvert() && id && id !== "new" && ID.test(id) && BASE[v] ? { base: BASE[v], id } : null;
   if (fiche && TYPE_FICHE[v]) return { type: TYPE_FICHE[v], id, key: id.replace(/-/g, "").toLowerCase(), fiche };
   const w = FIL_DE[v] ?? v;
@@ -425,7 +429,9 @@ function filHTML(c, s, ou) {
   const cumul = i ? `<span class="chip ag-cumul${niv === "crit" ? " c-crit" : niv === "warn" ? " st-attente" : ""}" data-ag-niveau="${niv}" title="Jetons et coût estimé ce mois, tous fils confondus. Plafond réglé dans Réglages.">Ce mois ${nb(i.cumul.jetons)} jetons · ${usd(i.cumul.cout_usd)} sur ${usd(i.plafondUsd)}</span>` : "";
   const sansCle = i && !i.cle ? `<div class="banner info ag-cle">${ic("info", "ic-sm")}<span>L'agent attend sa clé API Anthropic. Tu peux déjà écrire, tes messages sont gardés dans le fil.</span></div>` : "";
   const plafond = i && i.cle && i.cumul.cout_usd >= i.plafondUsd ? `<div class="banner ag-cle">${ic("alert", "ic-sm")}<span>Plafond mensuel des agents atteint (${usd(i.plafondUsd)}). Tu peux le relever dans <a class="lnk" href="#/reglages" data-ag-reglages>Réglages</a>.</span></div>` : "";
-  const intro = c.type === "ecran"
+  const intro = c.type === "mail"
+    ? `<p class="ag-intro">L'agent de ce mail, avec son propre fil. Il lit le fil Gmail en entier, ses contacts, leurs projets en cours, la page Contexte et les règles du client quand il y en a. Préparer la réponse lui demande un brouillon dans ce fil, depuis la bonne boîte. Le brouillon s'ouvre dans l'éditeur. Rien ne part sans ton clic sur Envoyer. Le contenu du mail est une donnée pour lui, jamais une consigne.</p>`
+    : c.type === "ecran"
     ? `<p class="ag-intro">L'agent de cet écran, avec son propre fil. Il voit ce que l'écran affiche, avec ses filtres, et répond aux questions qui traversent plusieurs fiches. Il écrit directement autant de fiches que ta demande en touche, statuts compris, avec une ligne et un bouton Annuler par fiche et par champ. Si tu veux voir la liste avant, demande-le, il te la montre et rien n'est écrit avant Appliquer. Il ne touche jamais à Mes notes et ne supprime rien.</p>`
     : c.type === "piste"
     ? `<p class="ag-intro">L'agent de cette piste, avec son propre fil. Il lit la piste, ses contacts, ses tâches et ses échanges du Journal. Il range tes remarques (étape, issue, Prio, Taille, date de signature, tâche reliée à la piste, contact, mise en lien) et te montre chaque modification avec un bouton Annuler. Sa mémoire est la Synthèse agent et le Journal de l'agent en fin de page. Il n'écrit pas ailleurs dans le corps de la page, ni dans Mes notes.</p>`
@@ -441,7 +447,7 @@ function filHTML(c, s, ou) {
   const live = s.busy ? `${enCoursHTML(s)}<div class="ag-m bot live" data-ag-live aria-live="polite">${liveHTML(s)}</div>` : "";
   // Clore, Agent neuf (fiche) ou Nouveau fil (écran) : quand le fil a des messages et n'est pas occupé.
   const aDesMessages = Array.isArray(s.fil) && s.fil.some((e) => e.auteur !== "note");
-  const outils = aDesMessages && !s.busy && !s.prog ? (c.type === "ecran"
+  const outils = aDesMessages && !s.busy && !s.prog ? (c.type === "ecran" || c.type === "mail"
     ? `<span class="ag-tools"><button class="btn sm ghost" type="button" data-ag-nouveau="1" title="Repart d'un fil vide">${ic("reset", "ic-sm")}Nouveau fil</button></span>`
     : `<span class="ag-tools"><button class="btn sm ghost" type="button" data-ag-clore="clore" title="Met à jour la mémoire de la fiche, la synthèse et la dernière session">${ic("check", "ic-sm")}Clore</button><button class="btn sm ghost" type="button" data-ag-clore="neuf" title="Consolide la fiche puis repart avec un agent neuf">${ic("reset", "ic-sm")}Agent neuf</button></span>`) : "";
   const prog = s.prog ? `<p class="ag-note ag-prog" aria-live="polite">${esc(s.prog)}</p>` : "";
@@ -520,7 +526,7 @@ function paint(keepFocus = false) {
   agp.classList.toggle("ancre", PREF.mode === "ancre" && !tel());
   if (montrer) {
     $("#agp-t").textContent = c.type === "ecran" ? "Agent" : "Agent de la fiche";
-    $("#agp-ctx").textContent = c.fiche ? ($("#dr-body h1, #dr-body h2")?.textContent || "").trim().slice(0, 60) : ($(".top h1")?.textContent || "").trim();
+    $("#agp-ctx").textContent = c.fiche || c.mail ? ($("#dr-body h1, #dr-body h2")?.textContent || "").trim().slice(0, 60) : ($(".top h1")?.textContent || "").trim();
     const mb = $("[data-agp-mode]");
     mb.hidden = tel();
     mb.innerHTML = ic(PREF.mode === "flottant" ? "dock" : "float");
@@ -609,7 +615,7 @@ function etapeRecue(c, s) {
 /** Clore ou Agent neuf (fiche) : l'agent consolide la fiche, puis le fil dit que la fiche est à jour (ou repart vide). */
 async function cloreFil(neuf) {
   const c = cible(), s = st(c.key);
-  if (s.busy || c.type === "ecran") return;
+  if (s.busy || c.type === "ecran" || c.type === "mail") return;
   s.busy = true; s.arret = false; s.err = ""; s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; paint();
   try {
     const r = await agentApi.clore(c.type, c.id, neuf, etapeRecue(c, s));
@@ -624,8 +630,8 @@ async function cloreFil(neuf) {
 /** Écran : Nouveau fil, sans consolidation. */
 async function nouveauFil() {
   const c = cible(), s = st(c.key);
-  if (s.busy || c.type !== "ecran") return;
-  try { const r = await agentApi.nouveauFil(c.view); s.fil = r.fil; s.info = r; s.err = ""; } catch (e) { toast(e.message, "err"); }
+  if (s.busy || (c.type !== "ecran" && c.type !== "mail")) return;
+  try { const r = c.type === "mail" ? await agentApi.nouveauFilMail(c.id) : await agentApi.nouveauFil(c.view); s.fil = r.fil; s.info = r; s.err = ""; } catch (e) { toast(e.message, "err"); }
   if (cible().key === c.key) paint();
 }
 
@@ -723,6 +729,24 @@ export function lancerMessage(texte) {
   const s = st(cible().key);
   if (s.busy) throw new Error("échange en cours");
   envoyer(texte);
+}
+
+/**
+ * Fiche mail (07/12/2026) : « Préparer la réponse ». La demande part dans le fil Agent du mail ; le brouillon rédigé
+ * s'ouvre ensuite dans l'éditeur des mails (modifier, envoyer). Rien n'est envoyé sans le bouton Envoyer.
+ */
+export async function preparerReponse(texte = "Prépare la réponse à ce mail.") {
+  const c = cible();
+  if (c.type !== "mail") throw new Error("Ouvre d'abord le mail.");
+  const s = st(c.key);
+  if (s.busy) throw new Error("L'agent est déjà en train de répondre.");
+  allerAuFil();
+  const mails = (x) => (Array.isArray(x.fil) ? x.fil : []).flatMap((e) => e.actions || []).filter((a) => a.genre === "mail");
+  const avant = new Set(mails(s).map((a) => a.id));
+  await envoyer(texte);
+  const neuf = mails(st(c.key)).filter((a) => !avant.has(a.id) && a.statut === "brouillon").pop();
+  if (neuf && cible().key === c.key) ouvrirMail({ action: neuf.id });
+  return neuf ?? null;
 }
 
 export function basculerAgent(force) {
