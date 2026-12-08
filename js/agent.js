@@ -27,6 +27,7 @@ import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast, setAgentHook } from "./ui.js";
 import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
 import { accepte, reduire, MAX_IMAGES } from "./images.js";
+import { ajusterAuto, profil, mesures, hauteurVisible } from "./hauteur.js";
 
 // Agent sans puces de mode (02/12/2026) : un seul champ, l'agent déduit du message s'il répond, agit ou rédige.
 // Les anciens messages gardent l'étiquette de leur mode, pour rester lisibles.
@@ -610,7 +611,7 @@ async function envoyer(msg) {
   const ecran = q ? q.ecran : c.type === "ecran" ? ecranCourant(c) : null;
   s.busy = true; s.arret = false; s.attente = ""; s.err = "";
   // Le message en attente qui part laisse la saisie telle quelle (Jean-Baptiste a pu commencer le suivant).
-  if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of document.querySelectorAll("#ag-in")) ta.value = ""; }
+  if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of document.querySelectorAll("#ag-in")) { ta.value = ""; grandir(ta); } }
   s.enCours = { texte: t, images: imgs.map((i) => ({ url: i.url, media_type: i.media_type })), ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
   s.etapes = [];
   if (Array.isArray(s.fil) === false) s.fil = [];
@@ -663,7 +664,7 @@ function mettreEnAttente(c, s, t, imgs) {
     s.file = { ...s.file, texte: [s.file.texte, t].filter(Boolean).join("\n"), images: [...s.file.images, ...imgs], ecran: ecran ?? s.file.ecran };
   } else s.file = { c, texte: t, images: imgs, ecran };
   s.draft = ""; s.imgs = [];
-  for (const ta of document.querySelectorAll("#ag-in")) ta.value = "";
+  for (const ta of document.querySelectorAll("#ag-in")) { ta.value = ""; grandir(ta); }
   paint(true);
 }
 
@@ -904,21 +905,38 @@ export function vueAgent(on) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Téléphone (27/11/2026, artefact 8f56) : la saisie tient sur une ligne et grandit avec le texte jusqu'à environ
-// cinq lignes, puis défile. Clavier ouvert, la barre d'onglets s'efface et la fiche ou le panneau Agent occupe la
-// zone visible (visualViewport), la saisie juste au-dessus du clavier. Entrée fait un retour à la ligne.
-const MAX_LIGNES = 5;
-function grandir(t) {
-  if (!tel()) { t.style.height = ""; return; }
-  const cs = getComputedStyle(t);
-  const lh = parseFloat(cs.lineHeight) || 23;
-  const bord = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
-  const max = Math.round(lh * MAX_LIGNES + bord);
-  t.style.height = "auto";
-  const h = Math.min(t.scrollHeight + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), max);
-  t.style.height = h + "px";
-  t.style.overflowY = t.scrollHeight + 2 > max ? "auto" : "hidden";
+// Téléphone (27/11/2026, artefact 8f56) : la saisie tient sur une ligne et grandit avec le texte. Clavier ouvert, la
+// barre d'onglets s'efface et la fiche ou le panneau Agent occupe la zone visible (visualViewport), la saisie juste
+// au-dessus du clavier. Entrée fait un retour à la ligne.
+// Hauteur au texte (08/12/2026) : sur ordinateur aussi, la saisie part de deux ou trois lignes et grandit pendant la
+// frappe, le collage, la dictée et au rechargement d'un brouillon, puis défile dedans au-delà d'un plafond.
+//   - Ordinateur : la moitié de la hauteur du panneau agent, au moins 8 lignes, pour que le fil reste visible.
+//   - Téléphone : 40 % de la zone visible clavier ouvert (--vv-h, visualViewport), au moins 3 lignes, recalculé quand
+//     le clavier s'ouvre ou se ferme. Envoyer, Arrêter, le trombone, l'en-tête du panneau et le haut du fil restent
+//     visibles. Le fil reste collé en bas s'il l'était.
+function plafondSaisie(t) {
+  const { lh, bordV, padV } = mesures(t);
+  const lignes = (n) => Math.round(lh * n + padV + bordV);
+  if (tel()) return Math.max(lignes(3), Math.round(hauteurVisible() * 0.4));
+  const panneau = t.closest(".agp") || t.closest(".dr-side") || t.closest(".ag");
+  const h = Math.min(panneau?.clientHeight || window.innerHeight, window.innerHeight);
+  return Math.max(lignes(8), Math.round(h * 0.5));
 }
+profil(
+  (t) => t.id === "ag-in",
+  (t) => {
+    const l = t.closest(".ag")?.querySelector(".ag-list");
+    t._agl = l ? [l, l.scrollTop, l.scrollTop + l.clientHeight >= l.scrollHeight - 40] : null;
+    return { max: plafondSaisie(t) };
+  },
+  (t) => {
+    const m = t._agl; t._agl = null;
+    if (!m) return;
+    const [l, top, enBas] = m;
+    l.scrollTop = enBas ? l.scrollHeight : top;
+  },
+);
+function grandir(t) { ajusterAuto(t); }
 const estSaisie = (t) => t?.id === "ag-in" && !!t.closest?.(".ag-form");
 function zoneVisible() {
   const r = document.documentElement.style, vv = window.visualViewport;

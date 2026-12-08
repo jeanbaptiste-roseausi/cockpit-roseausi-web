@@ -281,7 +281,7 @@ body.dr-open .main-col { visibility: hidden; }
 .ag-soon { flex: 1; display: flex; gap: 10px; align-items: flex-start; border: 1.5px dashed var(--line-dashed); border-radius: 12px; padding: 12px 14px; background: var(--surface); color: var(--ink-muted); font-size: 14px; min-height: 120px; }
 .ag-soon b { color: var(--ink); }
 .ag-soon .ic { color: var(--teal); margin-top: 2px; }
-.ag-form { display: flex; flex-direction: column; gap: 8px; }
+.ag-form { display: flex; flex-direction: column; gap: 8px; flex: none; }
 .ag-form textarea { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 10px 12px; font: 16px/1.45 var(--font-body); width: 100%; min-height: 64px; resize: none; opacity: .6; }
 .ag-foot { display: flex; justify-content: flex-end; }
 /* Lot 3 : fil Agent des fiches Contact et Tâche */
@@ -314,7 +314,7 @@ body.dr-open .main-col { visibility: hidden; }
 .ag-diff { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 4px; }
 .ag-diff del { color: var(--ink-muted); }
 .ag-diff ins { text-decoration: none; font-weight: 700; color: var(--teal-strong); }
-.ag-form.on textarea { opacity: 1; resize: vertical; color: var(--ink); }
+.ag-form.on textarea { opacity: 1; resize: none; color: var(--ink); }
 .ag-form.on .ag-foot { align-items: center; gap: 8px; }
 .ag-kbd { margin-right: auto; }
 @media (max-width: 900px) { .ag-kbd { display: none; } .ag-list { max-height: none; } }
@@ -355,7 +355,7 @@ body.dr-open .main-col { visibility: hidden; }
 .fld label { font-weight: 700; font-size: 13px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .fstate { font-weight: 400; font-size: 12px; color: var(--ink-subtle); }
 .fld input, .fld select, .fld textarea { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 9px 11px; font-size: 15px; width: 100%; min-width: 0; }
-.fld textarea { resize: vertical; min-height: 44px; }
+.fld textarea { resize: none; min-height: 44px; }
 .fld:has(textarea) { grid-column: 1 / -1; }
 .fld [disabled] { opacity: .6; }
 .ifmt.sm { width: 34px; height: 34px; background: var(--teal); color: var(--on-teal); }
@@ -563,7 +563,7 @@ body.dr-open .main-col { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 
 /* ---- Lot 1 bis ---- */
-.mn-edit { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 8px 10px; font: 15px/1.45 var(--font-body); color: var(--ink); width: 100%; min-height: 96px; resize: vertical; }
+.mn-edit { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 8px 10px; font: 15px/1.45 var(--font-body); color: var(--ink); width: 100%; min-height: 96px; resize: none; }
 .mn-edit:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
 .mn-edit[readonly] { opacity: .65; }
 .chip.nat.n-client { background: var(--teal-25); border-color: var(--teal-25); color: var(--teal-strong); }
@@ -1022,6 +1022,7 @@ body.agp-ancre .app { padding-right: calc(var(--agp-w) + 32px); }
   .agp.plein .ag-list { min-height: 0; }
   .ag-m { font-size: 15px; max-width: 94%; }
   .ag-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; align-items: end; }
+  /* 46 px, une ligne : hauteur de départ, la saisie grandit ensuite avec le texte (hauteur.js, 08/12/2026). */
   .ag-form textarea, .ag-form.on textarea { height: 46px; min-height: 46px; resize: none; padding: 10px 12px; overflow-y: hidden; }
   .ag-form .ag-foot { flex-wrap: nowrap; }
   .ag-form .ag-foot .btn { min-height: 46px; }
@@ -1415,7 +1416,7 @@ body.prep-on { overflow: hidden; }
 .rr .prep-ok, .dpnext .prep-ok { color: var(--teal-strong); }
 .dpnext .btn { align-self: flex-start; margin-top: 4px; }
 .prep-zone { display: flex; flex-direction: column; gap: 8px; }
-.prep-zone textarea { width: 100%; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 10px 12px; font-size: 15px; resize: vertical; }
+.prep-zone textarea { width: 100%; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-panel); padding: 10px 12px; font-size: 15px; resize: none; }
 .prep-zone .mfoot { justify-content: flex-start; }
 .prep-ro { border-left: 3px solid var(--teal-50); padding-left: 12px; }
 .prep-sec + .prep-sec { margin-top: 18px; }

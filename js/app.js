@@ -21,6 +21,7 @@ import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
 import { miroirApi, todoApi, pistesApi, reseauApi } from "./api.js";
 import { bindAgent, basculerAgent, allerAuFil, vueAgent } from "./agent.js";
+import "./hauteur.js"; // zones de saisie ajustées à la hauteur du texte (08/12/2026)
 import { configurerMenu, menuMobile, chargerMenu } from "./menu.js";
 import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from "./ariane.js";
 
