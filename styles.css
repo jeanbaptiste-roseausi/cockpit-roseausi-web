@@ -382,6 +382,16 @@ body.dr-open .main-col { visibility: hidden; }
 .search { position: relative; width: min(360px, 40vw); }
 .search > .ic { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--ink-subtle); pointer-events: none; }
 .search input { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-chip); padding: 10px 14px 10px 38px; }
+/* Recherche toujours visible en haut du menu de gauche (08/12/2026) : Ctrl K indiqué dans le champ, résultats plus
+   larges que le menu, au-dessus de la fiche ouverte. */
+#side { z-index: 62; }
+#side .search { width: auto; margin: 16px 0 0; }
+#side .search input { padding: 8px 58px 8px 36px; font-size: 14px; }
+#side .search > .ic { left: 12px; width: 16px; height: 16px; }
+.s-kbd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font: 700 11px var(--font-body); color: var(--ink-subtle); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; background: var(--surface); pointer-events: none; }
+.search input:focus ~ .s-kbd, .search input:not(:placeholder-shown) ~ .s-kbd { display: none; }
+.search input::-webkit-search-cancel-button { display: none; }
+.s-close { display: none; }
 .sres { position: absolute; top: calc(100% + 6px); left: 0; right: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); z-index: 40; max-height: 60vh; overflow: auto; padding: 6px; }
 .sres .sg { font: 700 11px var(--font-body); text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-subtle); padding: 8px 8px 4px; }
 .sres a { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: var(--r-panel); text-decoration: none; color: var(--ink); font-size: 14px; }
@@ -451,9 +461,17 @@ body.dr-open .main-col { visibility: hidden; }
   .sfacts, .form { grid-template-columns: minmax(0, 1fr); }
   .grid2, .grid3, .pgrid { grid-template-columns: minmax(0, 1fr); }
   .board { grid-template-columns: minmax(0, 1fr); }
-  .search { position: fixed; left: 12px; right: 12px; top: max(10px, env(safe-area-inset-top)); width: auto; z-index: 45; display: none; }
-  .search.open { display: block; }
-  .search input { box-shadow: var(--shadow); padding-top: 12px; padding-bottom: 12px; }
+  /* Téléphone (08/12/2026) : le menu de gauche est masqué, sauf son champ de recherche, ouvert en panneau haut par la
+     loupe de la barre du bas. Le menu sort du flux (aucune ligne de grille, aucune place prise). */
+  #side { display: block; position: fixed; inset: 0 auto auto 0; width: 0; height: 0; padding: 0; overflow: visible; background: none; z-index: 65; }
+  #side > :not(.search) { display: none; }
+  #side .search, .search { position: fixed; left: 0; right: 0; top: 0; width: auto; margin: 0; z-index: 65; display: none; background: var(--surface); padding: max(10px, env(safe-area-inset-top)) 12px 10px; box-shadow: var(--shadow); }
+  .search.open, #side .search.open { display: flex; gap: 6px; align-items: center; }
+  #side .search > .ic, .search > .ic { left: 24px; top: calc(max(10px, env(safe-area-inset-top)) + 25px); width: 18px; height: 18px; }
+  #side .search input, .search input { flex: 1; min-width: 0; font-size: 16px; padding: 12px 14px 12px 38px; }
+  .s-kbd { display: none; }
+  .s-close { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; background: transparent; color: var(--teal-strong); border-radius: var(--r-panel); cursor: pointer; }
+  #side .sres, .sres { position: absolute; top: 100%; left: 0; right: 0; width: auto; max-height: calc(100dvh - 160px); border-radius: 0 0 var(--r-card) var(--r-card); }
   .cgrid { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .kv dd { margin-bottom: 8px; }
@@ -742,6 +760,7 @@ a.arow:hover .an { color: var(--teal-strong); }
 .morelist button { appearance: none; border: 0; background: transparent; display: flex; gap: 10px; align-items: center; padding: 12px; border-radius: var(--r-panel); font-weight: 700; cursor: pointer; color: var(--ink); text-align: left; }
 .morelist button.on { background: var(--teal-50); color: var(--teal-strong); }
 @media (min-width: 901px) { .morelist { display: none !important; } }
+.voyant .vy-c { display: none; }
 @media (max-width: 900px) {
   .voyants { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .daygrid { grid-template-columns: minmax(0, 1fr); }
@@ -1548,4 +1567,27 @@ button.ev { font: inherit; text-align: left; }
   .ag-form.occupe .ag-joindre { margin-right: auto; }
   .ag-form .ag-foot .ag-joindre { min-width: 46px; justify-content: center; }
   .ag-img { width: 72px; height: 72px; }
+}
+
+/* Ma journée compacte sur téléphone (08/12/2026) : ni marque, ni titre, ni « Bonjour » ; Agent, Actualiser et
+   Déconnexion en petits boutons à droite de la ligne du brief (avec la date en petit) ; voyants en trois carrés
+   côte à côte, nombre et libellé court, couleur de niveau gardée. Détail et source : en title et dans la liste ouverte. */
+.hello-dm, .vy-list-d { display: none; }
+@media (max-width: 640px) {
+  .main-col[data-vue="journee"] { position: relative; }
+  .main-col[data-vue="journee"] > .top { position: absolute; top: 0; right: 0; margin: 0; min-height: 0; gap: 0; z-index: 2; }
+  .main-col[data-vue="journee"] > .top .mbrand, .main-col[data-vue="journee"] > .top h1 { display: none; }
+  .main-col[data-vue="journee"] > .top .iconbtn, .main-col[data-vue="journee"] > .top .agbtn { width: 34px; height: 34px; }
+  .main-col[data-vue="journee"] > .top .iconbtn .ic, .main-col[data-vue="journee"] > .top .agbtn .ic { width: 17px; height: 17px; }
+  .hello h1, .hello .hello-d { display: none; }
+  .hello { margin-bottom: 10px; min-height: 34px; }
+  .hello .hello-b { font-size: 13px; line-height: 1.45; color: var(--ink-muted); padding-right: 112px; }
+  .hello-dm { display: inline; font-weight: 700; color: var(--ink); }
+  .vy-list-d { display: block; margin-bottom: 2px; }
+  .voyants { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .voyant, .voyant.vert { flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; min-height: 64px; text-align: center; }
+  .voyant > div { display: none; }
+  .voyant .vy-n { font-size: 24px; min-width: 0; }
+  .voyant .vy-ok { display: grid; place-items: center; height: 24px; color: var(--teal-strong); }
+  .voyant .vy-c { display: block; font-size: 12.5px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 }

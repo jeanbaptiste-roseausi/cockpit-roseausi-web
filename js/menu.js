@@ -14,7 +14,7 @@ import { esc, ic, toast } from "./ui.js";
 const CLE = "menu_telephone";
 const LOCAL = "cockpit.menuTelephone";
 export const BARRE_MAX = 4;
-export const MSG_PLEIN = `La barre du bas garde au plus ${BARRE_MAX} onglets, plus « Plus ». Retire d'abord un onglet de la barre.`;
+export const MSG_PLEIN = `La barre du bas garde au plus ${BARRE_MAX} onglets, plus la loupe « Chercher » et « Plus ». Retire d'abord un onglet de la barre.`;
 
 let VUES = [];          // objets vue, dans l'ordre de VIEWS (app.js)
 let DEFAUT = [];        // onglets par défaut de la barre (MOB_TABS)
@@ -155,7 +155,7 @@ function dessiner() {
     </li>`;
   };
   hote.innerHTML = `<section class="card" style="margin-top:14px" aria-labelledby="mt-h"><div class="card-h"><h2 id="mt-h">Menu du téléphone</h2><span class="chip" data-mt-compte>${barre.length} sur ${BARRE_MAX} dans la barre</span></div>
-    <p class="small muted">La barre du bas montre au plus ${BARRE_MAX} onglets, plus « Plus ». Les autres vues vont dans « Plus », dans cet ordre. Sur ordinateur, le menu ne change pas. Ce choix est gardé dans le cockpit et te suit dans le navigateur et dans l'appli installée.</p>
+    <p class="small muted">La barre du bas montre au plus ${BARRE_MAX} onglets, plus la loupe « Chercher » (toujours là) et « Plus ». Les autres vues vont dans « Plus », dans cet ordre. Sur ordinateur, le menu ne change pas. Ce choix est gardé dans le cockpit et te suit dans le navigateur et dans l'appli installée.</p>
     <div class="mt-msg" role="status" aria-live="polite">${message ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(message)}</span></div>` : ""}</div>
     <ol class="mtlist">${ordre.map(ligne).join("")}</ol>
     <p style="margin-top:12px"><button type="button" class="btn" data-mt-defaut ${pref ? "" : "disabled"}>${ic("reset", "ic-sm")}Revenir à l'ordre par défaut</button></p></section>`;

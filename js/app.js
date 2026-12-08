@@ -40,7 +40,8 @@ const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$
 /** Parcours réseau, dans Pistes : mode Lignes, filtre d'origine Réseau. */
 // L'adresse change d'abord (synchrone) : l'écran Pistes déjà affiché se redessine alors tout de suite.
 function parcoursDansPistes() { location.replace("#/pistes"); pistesLignes("reseau"); }
-// Téléphone : quatre onglets en bas (maquette, MOB_TABS) et « Plus » pour les autres vues. Depuis le 28/11/2026,
+// Téléphone : quatre onglets en bas (maquette, MOB_TABS), la loupe « Chercher » (08/12/2026, toujours là, hors des
+// onglets réglables) et « Plus » pour les autres vues. Depuis le 28/11/2026,
 // ordre et onglets réglables dans Réglages (menu.js) ; MOB_TABS et l'ordre de VIEWS restent le choix par défaut.
 const MOB_TABS = ["journee", "todo", "pistes", "contacts"];
 const SOON = [];
@@ -49,7 +50,7 @@ configurerMenu({ vues: VIEWS, defautBarre: MOB_TABS, onChange: () => { if (curre
 /** Barre du bas et liste « Plus » du téléphone, dans l'ordre choisi (menu.js). */
 function navMobileHTML() {
   const { barre, plus } = menuMobile();
-  return `<nav id="tabbar" aria-label="Navigation">${barre.map((v) => `<button class="${v === current ? "on" : ""}" data-nav="${v.id}">${ic(v.icon)}${esc(v.short || v.label)}${badge(v)}</button>`).join("")}<button class="${barre.includes(current) ? "" : "on"}" data-act="more" aria-expanded="false" aria-controls="morelist">${ic("list")}Plus</button></nav>
+  return `<nav id="tabbar" aria-label="Navigation">${barre.map((v) => `<button class="${v === current ? "on" : ""}" data-nav="${v.id}">${ic(v.icon)}${esc(v.short || v.label)}${badge(v)}</button>`).join("")}<button data-act="opensearch" aria-label="Rechercher">${ic("search")}Chercher</button><button class="${barre.includes(current) ? "" : "on"}" data-act="more" aria-expanded="false" aria-controls="morelist">${ic("list")}Plus</button></nav>
     <div id="morelist" class="morelist" hidden>${plus.map((v) => `<button class="${v === current ? "on" : ""}" data-nav="${v.id}">${ic(v.icon)}<span class="nl">${esc(v.label)}</span>${badge(v)}</button>`).join("")}${SOON.map((v) => `<button disabled>${ic(v.icon)}<span class="nl">${esc(v.label)}</span><span class="soon">bientôt</span></button>`).join("")}</div>`;
 }
 function navMobile() {
@@ -108,15 +109,14 @@ function shell() {
   $("#app").innerHTML = `
     <aside id="side">
       <div class="brand"><div class="wm">RoseauSI</div><div class="brand-sub">Cockpit de pilotage</div><span class="poc-tag">Lot 5b</span></div>
+      <div class="search" id="search"></div><!-- recherche globale toujours visible (08/12/2026), Ctrl+K -->
       <ul class="nav">${VIEWS.map((v) => nav(v, v === current)).join("")}${SOON.map(soon).join("")}</ul>
       <div class="side-foot"><span>Connecté : <b>${esc(session?.user?.email)}</b></span>
         <div class="side-row"><button class="side-btn" data-act="reload">${ic("refresh", "ic-sm")}Actualiser</button><button class="side-btn" data-act="logout">${ic("logout", "ic-sm")}Déconnexion</button></div></div>
     </aside>
-    <div class="main-col">
+    <div class="main-col" data-vue="${esc(current.id)}">
       <div class="top"><span class="mbrand">RoseauSI</span><h1>${esc(current.label)}</h1>
-        <div class="search" id="search"></div>
         <button class="btn sm agbtn" data-act="agent" aria-pressed="false" title="Panneau Agent">${ic("agent", "ic-sm")}<span class="nl">Agent</span></button>
-        <button class="iconbtn mob-only" data-act="opensearch" aria-label="Rechercher">${ic("search")}</button>
         <button class="iconbtn mob-only" data-act="reload" aria-label="Actualiser">${ic("refresh")}</button>
         <button class="iconbtn mob-only" data-act="logout" aria-label="Déconnexion">${ic("logout")}</button></div>
       <main id="view"></main>

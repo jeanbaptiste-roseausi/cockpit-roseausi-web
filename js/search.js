@@ -1,5 +1,8 @@
-// Recherche globale de l'en-tête (repris du POC) : contacts, tâches ouvertes et projets déjà lus
-// par les vues, et pistes (lot 2). Les échanges s'ajouteront avec leur module (lot 6).
+// Recherche globale (repris du POC) : contacts, tâches ouvertes et projets déjà lus par les vues, et pistes (lot 2).
+// Les échanges s'ajouteront avec leur module (lot 6).
+// 08/12/2026 : toujours visible en haut du menu de gauche sur ordinateur (Ctrl+K ou Cmd+K y met le focus, depuis
+// n'importe quel écran ou fiche ; l'éditeur de livrable n'utilise que Ctrl+S). Sur téléphone, le menu de gauche est
+// masqué : la loupe « Chercher » de la barre du bas ouvre le même champ en panneau haut, clavier ouvert.
 import { projetsIndex } from "./api.js";
 import { contactIndex } from "./contacts.js";
 import { taskIndex } from "./todo.js";
@@ -7,6 +10,28 @@ import { pisteIndex, lab as pisteLab } from "./pistes.js";
 import { $, esc, ic, av, nrm, etatLabel } from "./ui.js";
 
 let data = null, loading = null, box = null;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const tel = () => window.matchMedia("(max-width: 900px)").matches;
+
+/** Ouvre la recherche (panneau haut sur téléphone) et met le focus dans le champ. */
+export function ouvrirRecherche() {
+  if (!box) return;
+  box.classList.add("open");
+  const input = $("#gq", box);
+  // Focus dans le même geste que le clic : le clavier du téléphone s'ouvre.
+  input?.focus(); input?.select();
+}
+/** Ordinateur : la liste sort du menu de gauche (qui défile et la couperait), posée sous le champ, au-dessus de la fiche. */
+function placer(input, res) {
+  if (tel() || !box?.closest("#side")) { res.style.cssText = ""; return; }
+  const r = input.getBoundingClientRect();
+  Object.assign(res.style, { position: "fixed", left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 6)}px`, width: `${Math.min(440, window.innerWidth - r.left - 16)}px`, maxHeight: `${Math.max(200, window.innerHeight - r.bottom - 24)}px` });
+}
+function fermer() {
+  if (!box) return;
+  const r = $("#gres", box); if (r) r.hidden = true;
+  box.classList.remove("open");
+}
 
 async function ensure() {
   if (data) return data;
@@ -24,14 +49,17 @@ export function mountSearch(el) {
   if (!el) return;
   box = el;
   data = null; // relu à chaque changement de vue pour rester à jour
-  el.innerHTML = `${ic("search")}<label class="sr" for="gq">Rechercher</label>
-    <input id="gq" type="search" placeholder="Chercher un contact, une tâche, un projet, une piste…" autocomplete="off">
+  el.innerHTML = `${ic("search")}<label class="sr" for="gq">Rechercher un contact, une tâche, un projet, une piste</label>
+    <input id="gq" type="search" placeholder="Rechercher" autocomplete="off" aria-keyshortcuts="${MAC ? "Meta+K" : "Control+K"}">
+    <kbd class="s-kbd" aria-hidden="true">${MAC ? "⌘ K" : "Ctrl K"}</kbd>
+    <button type="button" class="s-close" data-act="closesearch" aria-label="Fermer la recherche">${ic("close")}</button>
     <div class="sres" id="gres" hidden></div>`;
   const input = $("#gq", el), res = $("#gres", el);
   const paint = async () => {
     const q = nrm(input.value.trim());
     if (q.length < 2) { res.hidden = true; res.innerHTML = ""; return; }
     res.hidden = false;
+    placer(input, res);
     if (!data) res.innerHTML = `<p class="small muted" style="padding:8px">Lecture depuis Notion…</p>`;
     const d = await ensure();
     if (nrm(input.value.trim()) !== q) return;
@@ -52,15 +80,23 @@ export function mountSearch(el) {
   input.addEventListener("input", paint);
   input.addEventListener("focus", () => { ensure(); if (input.value.trim().length >= 2) paint(); });
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { input.value = ""; paint(); el.classList.remove("open"); input.blur(); e.stopPropagation(); }
+    if (e.key === "Escape") { input.value = ""; paint(); fermer(); input.blur(); e.stopPropagation(); }
     if (e.key === "Enter") { const a = res.querySelector("a"); if (a) { e.preventDefault(); location.hash = a.getAttribute("href"); } }
   });
-  res.addEventListener("click", (e) => { if (e.target.closest("a")) { input.value = ""; res.hidden = true; el.classList.remove("open"); } });
+  res.addEventListener("click", (e) => { if (e.target.closest("a")) { input.value = ""; fermer(); input.blur(); } });
 }
 
-// Fermeture au clic ailleurs, ouverture par l'icône loupe sur téléphone.
+// Fermeture au clic ailleurs ou sur la croix (téléphone), ouverture par la loupe de la barre du bas.
 document.addEventListener("click", (e) => {
   if (!box) return;
-  if (e.target.closest('[data-act="opensearch"]')) { box.classList.add("open"); setTimeout(() => $("#gq", box)?.focus(), 0); return; }
-  if (!e.target.closest("#search")) { const r = $("#gres", box); if (r) r.hidden = true; box.classList.remove("open"); }
+  if (e.target.closest('[data-act="opensearch"]')) { ouvrirRecherche(); return; }
+  if (e.target.closest('[data-act="closesearch"]')) { const i = $("#gq", box); if (i) { i.value = ""; i.blur(); } fermer(); return; }
+  if (!e.target.closest("#search")) fermer();
+});
+
+// Ctrl+K (Cmd+K sur Mac) : focus dans la recherche, depuis n'importe quel écran ou fiche.
+document.addEventListener("keydown", (e) => {
+  if (!box || e.altKey || e.shiftKey || !(e.ctrlKey || e.metaKey) || (e.key !== "k" && e.key !== "K")) return;
+  e.preventDefault();
+  if (tel()) ouvrirRecherche(); else { const i = $("#gq", box); i?.focus(); i?.select(); }
 });

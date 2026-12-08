@@ -99,12 +99,17 @@ const miniTask = (d, t) => { const x = croixAnnuler(t); const r = miniTaskRow(d,
 const miniTaskRow = (d, t) => `<div class="row" data-rowhref="#/todo/${t.id}"><div class="rm"><div class="rt"><a class="ttl" href="#/todo/${t.id}">${esc(t.nom)}</a></div><div class="chips" style="margin-top:4px">${prioChip(t)}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><div class="rr">${t.echeance ? `<span class="due ${t.echeance < d.date ? "late" : t.echeance === d.date ? "today" : ""}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span>` : `<span class="small muted">Sans échéance</span>`}</div></div>`;
 const miniMission = (m) => `<a class="row" href="#/projets/${m.id}"><div class="rm"><div class="rt">${esc(m.nom)}</div><div class="rs">${m.meteo ? esc(lab(m.meteo)) : "Météo non renseignée"}</div></div><div class="rr"><b class="${m.niveau === "crit" ? "neg" : ""}">${Math.round((m.consomme ?? 0) * 100)} %</b></div></a>`;
 
+// Libellés courts des voyants, carrés compacts du téléphone (08/12/2026).
+const VY_COURT = { "comptes-rendus": "CR", "actions-retard": "Actions", budget: "Budget" };
 function voyant(v) {
   const src = `<span class="vy-src">${esc(v.source)}, ${syncSpan({ source: "miroir", synchronise: v.synchronise })}</span>`;
-  if (v.niveau === "vert") return `<div class="voyant vert" title="${esc(v.regle)}"><span class="vy-ok">${ic("check", "ic-sm")}</span><div><b>${esc(v.titre)}</b>${src}</div></div>`;
+  // Téléphone : le carré ne montre que le nombre et le libellé court ; détail et source passent en title et dans la liste.
+  const title = esc(`${v.titre} : ${v.detail}. Source ${v.source}. ${v.regle}`);
+  const court = `<span class="vy-c">${esc(VY_COURT[v.id] || v.titre)}</span>`;
+  if (v.niveau === "vert") return `<div class="voyant vert" title="${title}"><span class="vy-ok">${ic("check", "ic-sm")}</span><div><b>${esc(v.titre)}</b>${src}</div>${court}</div>`;
   const open = J.open === v.id;
-  return `<button class="voyant ${v.niveau} ${open ? "on" : ""}" data-jvy="${v.id}" aria-expanded="${open}" title="${esc(v.regle)}">
-    <span class="vy-n">${v.n}</span><div><b>${esc(v.titre)}</b><span class="vy-d">${esc(v.detail)}</span>${src}</div></button>`;
+  return `<button class="voyant ${v.niveau} ${open ? "on" : ""}" data-jvy="${v.id}" aria-expanded="${open}" title="${title}">
+    <span class="vy-n">${v.n}</span><div><b>${esc(v.titre)}</b><span class="vy-d">${esc(v.detail)}</span>${src}</div>${court}</button>`;
 }
 
 // ----------------------- Ma journée bâtie sur le brief (28/11/2026) -----------------------
@@ -213,7 +218,9 @@ function briefParts(b) {
 function renderJ() {
   if (!jHost) return;
   const now = new Date();
-  const head = `<section class="hello"><h1>Bonjour Jean-Baptiste</h1><p class="small muted">${JOURS[now.getDay()]} ${now.getDate()} ${MOIS[now.getMonth()]}</p>`;
+  // Téléphone (08/12/2026) : « Bonjour » et la date en gros sont masqués, la date passe en petit dans la ligne du brief.
+  const jour = `${JOURS[now.getDay()]} ${now.getDate()} ${MOIS[now.getMonth()]}`;
+  const head = `<section class="hello"><h1>Bonjour Jean-Baptiste</h1><p class="small muted hello-d">${jour}</p>`;
   if (J.error) { jHost.innerHTML = head + `</section>${ligneSanteJournee()}<div class="banner">${ic("alert", "ic-sm")}<span>${esc(J.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`; return; }
   const d = J.data;
   if (!d) { jHost.innerHTML = head + `<p>Chargement de ta journée depuis le miroir de Notion…</p></section>${ligneSanteJournee()}`; return; }
@@ -268,10 +275,11 @@ function renderJ() {
         <p class="small muted" style="margin-top:6px">${esc(d.regles.relances)}${d.pistesSansTache ? ` ${d.pistesSansTache} pistes actives n'ont aucune tâche ouverte : <a class="lnk" href="#/pistes">Prospection</a>.` : ""}</p></section>
       <section class="card daycard"><div class="card-h"><h2>Prêtes à relire</h2><span class="count">${d.relire.length}</span></div>
         <div class="list">${d.relire.map((t) => miniTask(d, t)).join("") || `<p class="empty">Rien à relire.</p>`}</div></section>`;
-  jHost.innerHTML = head + `<p>${briefLine} · ${syncSpan(sy)}${J.loading || J.bLoading ? ", mise à jour…" : ""}</p></section>
+  jHost.innerHTML = head + `<p class="hello-b"><span class="hello-dm">${jour} · </span>${briefLine} · ${syncSpan(sy)}${J.loading || J.bLoading ? ", mise à jour…" : ""}</p></section>
   ${ligneSanteJournee()}${staleBanner(sy)}${bandeau}
   <section class="voyants" aria-label="Voyants">${d.voyants.map(voyant).join("")}</section>
   ${opened ? `<section class="card vy-list"><div class="card-h"><h2>${esc(opened.titre)}</h2><span class="count">${opened.n}</span><button class="lnk" data-jvy="${opened.id}">Fermer</button></div>
+    <p class="small vy-list-d">${esc(opened.detail)} · ${esc(opened.source)}, ${syncSpan({ source: "miroir", synchronise: opened.synchronise })}</p>
     <p class="small muted" style="margin-bottom:6px">${esc(opened.regle)}</p>
     <div class="list">${opened.items.map((x) => opened.id === "budget" ? miniMission(x) : miniTask(d, x)).join("")}</div></section>` : ""}
   <section class="dayprog">${prog}
