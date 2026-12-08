@@ -152,6 +152,9 @@ export const pistesApi = {
   // Onglet Détail (08/12/2026) : corps de la page Notion de la piste.
   detail: (id, frais = false) => call("pistes", `/${id}/detail${frais ? "?frais=1" : ""}`),
   detailBloc: (id, bloc) => call("pistes", `/${id}/detail/${bloc}`),
+  // Pistes du sourcing (08/12/2026) : Retenir (tâche TO DO, Prospect identifié, Trié le) et son Annuler.
+  retenir: (id, tache) => call("pistes", `/${id}/retenir`, { method: "POST", body: { tache } }),
+  annulerRetenir: (id, { tache, avant }) => call("pistes", `/${id}/retenir/annuler`, { method: "POST", body: { tache, avant } }),
 };
 
 // Onglet Détail modifiable au clic (08/12/2026) : mêmes routes dans les fonctions todo, contacts, pistes et journal.

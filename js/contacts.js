@@ -12,6 +12,7 @@ import { og } from "./origines.js";
 import { ppOpts, ppSel, ppTxt, ppLink, ppBand, saFold, nextLine } from "./props.js";
 import { refreshPistes, pisteSection } from "./pistes.js";
 import { modeDemande, modesSeg } from "./modes.js";
+import { estSourcing } from "./sourcing.js";
 
 const S = {
   items: null, schema: null, loading: false, error: null, fetchedAt: null, synchro: null,
@@ -301,7 +302,8 @@ function synthese(o) {
     c.linkedin ? `<a class="btn sm" href="${esc(c.linkedin)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}LinkedIn</a>` : "",
   ].join("");
   const ech = Array.isArray(o.echanges?.echanges) ? o.echanges.echanges : null;
-  const openPs = Array.isArray(o.pistes) ? o.pistes.filter((p) => /En cours/.test(p.issue || "")) : null;
+  // Pistes du sourcing (08/12/2026) : pas encore ouvertes, elles restent dans l'onglet des pistes du contact.
+  const openPs = Array.isArray(o.pistes) ? o.pistes.filter((p) => /En cours/.test(p.issue || "") && !estSourcing(p)) : null;
   const orgs = !isPerson(c) && !c.partial && (c.rattacheANoms || []).length ? (c.rattacheANoms || []).map((x) => x.nom ? `<a class="chip pp" href="#/contacts/${x.id}">${esc(x.nom)}</a>` : "").join("") : "";
   return `${nx ? nextLine("Prochaine étape", nx) : open === null ? `<p class="empty">Chargement des actions…</p>` : ""}
     ${coords ? `<div class="dact" style="margin:10px 0 4px">${coords}</div>` : ""}

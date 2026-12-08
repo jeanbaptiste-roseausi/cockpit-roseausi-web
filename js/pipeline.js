@@ -7,6 +7,7 @@
 // dans `ctx`). Cet affichage ne change aucun calcul de la fonction pistes (pondération, relances dues, Pilotage).
 import { esc, ic, nrm, fd, toast, toastUndo, initials } from "./ui.js";
 import { reseauEtat, parcGo, formBox, pLab, pCol, optOf, P_ACT, isPers, isOrg, orgsOf, byOf, setParcours } from "./reseau.js";
+import { estSourcing, etapesPipe, aTrier, groupeSourcing } from "./sourcing.js";
 
 const lab = (v) => (v == null ? "" : String(v).replace(/^[^\p{L}\p{N}]+/u, "").trim());
 const today = () => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
@@ -25,8 +26,11 @@ const SORTIE_P = Object.fromEntries(SORTIES.flatMap(([, , l]) => l.filter(([, w]
 const SORTIE_I = Object.fromEntries(SORTIES.flatMap(([, , l]) => l.filter(([, w]) => w.i).map(([n, w]) => [w.i, n])));
 const ISSUE_LAB = { "Gagné": "Gagnée", "Perdu": "Perdue" };
 
-/** Une piste est en cours si son issue est En cours ou vide et son Status n'est pas Gagné. */
-export const pisteEnCours = (p) => ["En cours", ""].includes(lab(p.issue)) && lab(p.etape) !== "Gagné";
+/**
+ * Une piste est en cours si son issue est En cours ou vide et son Status n'est ni Gagné ni Sourcing agent. Une piste
+ * du sourcing n'est pas encore dans le pipe (08/12/2026) : la personne liée garde sa ligne du parcours réseau.
+ */
+export const pisteEnCours = (p) => ["En cours", ""].includes(lab(p.issue)) && lab(p.etape) !== "Gagné" && !estSourcing(p);
 
 // ---------------- Lien entre la personne et sa piste (lot 3, 04/12/2026) ----------------
 // Tout se calcule depuis GET /reseau (champs `pistes` et `recommandePar` des contacts) et GET /pistes (champ `contacts`).
@@ -65,10 +69,12 @@ export function liens(pistes, contacts) {
     }
   }
   const pistesDe = (cid) => [...(deC.get(nid(cid))?.values() || [])];
+  // Repère « Passage vers une piste » : une piste à l'étape Sourcing agent ne compte pas (08/12/2026).
+  const sourcees = new Set(pistes.filter(estSourcing).map((p) => nid(p.id)));
   return {
     pistesDe, contact: (id) => Cx.get(nid(id)),
     enCoursDe: (cid) => pistesDe(cid).filter(pisteEnCours),
-    aUnePiste: (c) => pistesDe(c.id).length > 0 || (c.pistes || []).length > 0,
+    aUnePiste: (c) => pistesDe(c.id).some((p) => !estSourcing(p)) || (c.pistes || []).some((id) => !sourcees.has(nid(id))),
     via,
     apportDe: (cid) => apports.get(nid(cid)) || { enCours: new Set(), gagnees: new Set() },
     apports: () => [...apports.values()],
@@ -119,7 +125,8 @@ function personne(c) {
 
 function piste(p, ctx, toutes) {
   const iss = lab(p.issue);
-  const cle = toutes || pisteEnCours(p) ? "p:" + (p.etape || "") : iss === "Gagné" || lab(p.etape) === "Gagné" ? "x:Gagnée" : SORTIE_I[iss] ? "x:" + SORTIE_I[iss] : null;
+  // Piste du sourcing à trier : dans son groupe en tête, jamais dans les lignes à faire avancer (08/12/2026).
+  const cle = !toutes && aTrier(p) ? null : toutes || pisteEnCours(p) ? "p:" + (p.etape || "") : iss === "Gagné" || lab(p.etape) === "Gagné" ? "x:Gagnée" : SORTIE_I[iss] ? "x:" + SORTIE_I[iss] : null;
   return { kind: "p", id: p.id, x: p, cle, nom: p.nom.trim(), ech: p.prochaine?.echeance || "", prio: ctx.starsN(p.prio), sans: !!p.prochaineCalculee && !p.prochaine,
     q: nrm([p.nom, p.prochaine?.nom, p.noteLibre, ...(p.contacts || []).map((id) => ctx.S.cn[id] || "")].join(" ")) };
 }
@@ -149,7 +156,8 @@ const pastille = (col, l) => `<span class="chip parc"><i class="dot" style="back
 
 export function lignesHTML(ctx) {
   const S = ctx.S, f = S.lf, R = reseauEtat();
-  const ETP = S.etapes.filter((e) => lab(e) !== "Gagné");
+  // La frise commence à Prospect identifié : Sourcing agent a son groupe à part (08/12/2026).
+  const ETP = etapesPipe(S.etapes).filter((e) => lab(e) !== "Gagné");
   const ACT_R = P_ACT.map(optOf).filter(Boolean);
   const temps = [["Réseau", ACT_R.map((v) => ["r:" + v, pLab(v), pCol(v)])], ["Pistes", ETP.map((e) => ["p:" + e, lab(e), ctx.stCol(e)])]];
   const libelle = Object.fromEntries([...temps.flatMap(([, l]) => l.map(([k, n, c]) => [k, [n, c]])), ...Object.entries(SORTIE_COL).map(([n, c]) => ["x:" + n, [n, c]])]);
@@ -189,6 +197,7 @@ export function lignesHTML(ctx) {
   const bandeau = !n ? "" : `<div class="banner info pl-dbl" role="status">${ic("link", "ic-sm")}<span><b>${n} personne${n > 1 ? "s ont" : " a"} déjà une piste en cours.</b> <span class="small">${esc(dbl.slice(0, 3).map((c) => c.nom.trim()).join(", "))}${n > 3 ? ` et ${n - 3} autre${n > 4 ? "s" : ""}` : ""}.</span> ${n > 1 ? "Elles figurent dans la ligne de leur piste" : "Elle figure dans la ligne de sa piste"}.</span>
     <button class="btn sm" data-plranger ${range ? "disabled" : ""}>${range ? "Enregistrement…" : n > 1 ? "Les passer à Piste créée" : "La passer à Piste créée"}</button></div>`;
   return `${filtres}${R.items ? formBox() : ""}${note}${bandeau}
+    ${st || f.orig === "reseau" || f.prio !== "" || f.tag != null ? "" : groupeSourcing(ctx, f.q.trim())}
     <div class="parc-sum"><span><b>${act.length}</b> en cours</span><span class="${dues ? "alert" : ""}"><b>${dues}</b> action${dues > 1 ? "s" : ""} due${dues > 1 ? "s" : ""}</span><span><b>${sans}</b> sans prochaine action</span></div>
     ${frise}${tri}<div class="prlist">${liste || `<p class="empty">Rien ici avec ces filtres.</p>`}</div>`;
 }
@@ -225,11 +234,12 @@ function rowPiste(ctx, l, etape, L) {
 
 /** Bouton vers le Status suivant (ordre de Notion, jamais vers Gagné) et menu « ⋯ » des étapes et des issues. */
 function pisteGo(ctx, p, busy) {
-  const S = ctx.S, i = S.etapes.indexOf(p.etape), nx = pisteEnCours(p) && i >= 0 ? S.etapes[i + 1] : null;
+  // Étape suivante dans le pipe seul (08/12/2026) : jamais vers ni depuis Sourcing agent.
+  const S = ctx.S, ETP = etapesPipe(S.etapes), i = ETP.indexOf(p.etape), nx = pisteEnCours(p) && i >= 0 ? ETP[i + 1] : null;
   const dis = busy ? "disabled" : "";
   const main = nx && lab(nx) !== "Gagné" ? `<button class="btn sm" data-plset="${p.id}" data-k="Status" data-v="${esc(nx)}" ${dis} title="Passer à ${esc(lab(nx))}">${esc(lab(nx))} ›</button>` : "";
   const item = (k, v, l, col, on) => `<button type="button" class="${on ? "on" : ""}" ${lab(v) === "Gagné" && k === "Gagné/Perdu" ? `data-plwin="${p.id}"` : `data-plset="${p.id}" data-k="${k}" data-v="${esc(v)}"`} ${dis} ${on ? 'aria-current="true"' : ""}><i class="dot" style="background:${col}"></i>${esc(l)}</button>`;
-  const etapes = S.etapes.filter((e) => lab(e) !== "Gagné").map((e) => item("Status", e, lab(e), ctx.stCol(e), p.etape === e)).join("");
+  const etapes = ETP.filter((e) => lab(e) !== "Gagné").map((e) => item("Status", e, lab(e), ctx.stCol(e), p.etape === e)).join("");
   const issues = S.issues.map((v) => item("Gagné/Perdu", v, ISSUE_LAB[lab(v)] || lab(v), SORTIE_COL[SORTIE_I[lab(v)]] || "#008078", p.issue === v)).join("");
   return `<div class="pgo">${main}<details class="pmenu" data-plmenu="${p.id}"><summary aria-label="Changer l'étape de ${esc(p.nom)}" title="Autre étape">⋯</summary><div class="pm-pop"><span class="pm-g">Étapes</span>${etapes}<span class="pm-g">Issues</span>${issues}</div></details></div>`;
 }

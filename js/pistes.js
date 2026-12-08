@@ -6,6 +6,7 @@ import { pistesApi, todoApi, projetsIndex, contactsApi } from "./api.js";
 import { contactIndex, invalidateACreer, refreshContacts } from "./contacts.js";
 import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox, parcCard, setParcours, P_ACT, optOf, pCol, pLab, isPers } from "./reseau.js";
 import { lignesHTML, bindLignes, liens, doublons, viaDe } from "./pipeline.js";
+import { estSourcing, etapesPipe, etapeParDefaut, groupeSourcing, bindSourcing, ligneMesure, SOURCING_COL } from "./sourcing.js";
 import { setTaskEtat } from "./todo.js";
 import { $, esc, ic, nrm, fd, due, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, fmtIcon, taSpan, chip, syncOf, syncSpan, staleBanner, initials, setNoteSaver, swapHTML } from "./ui.js";
 import { og } from "./origines.js";
@@ -21,6 +22,8 @@ const S = {
   // de la frise, origine précise venue de l'entonnoir (tag, toutes), tri, piste dont le formulaire Planifier est ouvert.
   lf: { q: "", orig: "", prio: "", st: "", tag: null, toutes: false, tri: "", plan: null },
   open: null, busy: new Set(),
+  // Groupe Sourcing agent (08/12/2026, sourcing.js) : piste dont le formulaire Retenir est ouvert.
+  so: { plan: null },
 };
 let host = null, drawerHost = null;
 /** Écran Pistes affiché (close sert aussi à la fermeture de la fiche : l'adresse fait foi). */
@@ -91,11 +94,14 @@ function noteLibre(p) {
     ${p.noteLibre ? `<p>${esc(p.noteLibre)}</p>` : ""}${p.noteLibreDate ? `<p class="small">Date notée : ${esc(fd(p.noteLibreDate))}</p>` : ""}
     <p class="small muted">Texte de la propriété « Prochaine action » de Notion${m ? `, piste modifiée le ${esc(m)}` : ""}. Il peut être périmé : la prochaine action est désormais la tâche TO DO liée.</p></div>`;
 }
-/** Petit formulaire « Planifier » : crée une tâche TO DO liée à la piste (intitulé, échéance). */
-const planForm = (id, busy, idp = "pl") => `<form class="planf" data-plform="${id}" onsubmit="return false">
-  <label class="sr" for="${idp}-n-${id}">Intitulé de la tâche</label><input class="inp" id="${idp}-n-${id}" data-pln placeholder="Prochaine action (ex. Appeler pour fixer un rendez-vous)" autocomplete="off" ${busy ? "disabled" : ""}>
-  <label class="sr" for="${idp}-d-${id}">Échéance</label><input type="date" id="${idp}-d-${id}" data-pld ${busy ? "disabled" : ""}>
-  <button class="btn sm pri" type="button" data-plgo="${id}" ${busy ? "disabled" : ""}>${busy ? "Création…" : `${ic("plus", "ic-sm")}Planifier`}</button></form>`;
+/**
+ * Petit formulaire « Planifier » : crée une tâche TO DO liée à la piste (intitulé, échéance). Le geste Retenir du
+ * sourcing (08/12/2026) reprend ce formulaire avec son propre bouton (`go`, `label`), intitulé et échéance obligatoires.
+ */
+const planForm = (id, busy, idp = "pl", { go = "plgo", label = "Planifier", oblig = false } = {}) => `<form class="planf" data-plform="${id}" onsubmit="return false">
+  <label class="sr" for="${idp}-n-${id}">Intitulé de la tâche</label><input class="inp" id="${idp}-n-${id}" data-pln placeholder="Prochaine action (ex. Appeler pour fixer un rendez-vous)" autocomplete="off" ${oblig ? "required" : ""} ${busy ? "disabled" : ""}>
+  <label class="sr" for="${idp}-d-${id}">Échéance</label><input type="date" id="${idp}-d-${id}" data-pld ${oblig ? "required" : ""} ${busy ? "disabled" : ""}>
+  <button class="btn sm pri" type="button" data-${go}="${id}" ${busy ? "disabled" : ""}>${busy ? "Création…" : `${ic(go === "plgo" ? "plus" : "check", "ic-sm")}${label}`}</button></form>`;
 
 async function load(silent = false) {
   if (S.loading) return;
@@ -121,7 +127,13 @@ export async function pisteIndex() {
  */
 export const lab = (v) => { if (v == null) return ""; const s = String(v).trim(); return s.replace(/^[^\p{L}\p{N}]+/u, "").trim() || s; };
 const ST_COL = ["#bfbfbf", "#9aa5a3", "#6fb8b2", "#3d9e97", "#008078", "#006b64"];
-const stCol = (e) => { const i = S.etapes.indexOf(e); return i < 0 ? "#9aa5a3" : ST_COL[Math.min(i, ST_COL.length - 1)]; };
+/**
+ * Couleur d'une étape (08/12/2026) : par libellé pour les étapes connues du pipe, pour qu'une option ajoutée dans
+ * Notion (Sourcing agent en tête, ou une autre plus tard) ne décale pas les couleurs. Sourcing agent : gris fixe.
+ * Étape inconnue : couleur neutre.
+ */
+const ST_RANG = { "Prospect identifié": 0, "Contactés": 1, "Contact établi": 2, "Qualification": 3, "Proposition et suivi": 4, "Gagné": 5 };
+const stCol = (e) => { if (estSourcing(e)) return SOURCING_COL; const i = ST_RANG[lab(e)]; return i == null ? "#9aa5a3" : ST_COL[i]; };
 const stChip = (e) => e ? `<span class="chip"><i class="dot" style="background:${stCol(e)}"></i>${esc(lab(e))}</span>` : `<span class="chip dash">Étape absente</span>`;
 const ISS_CL = { "En cours": "st-encours", "Gagné": "c-good", "Perdu": "c-crit", "Pas de réponse": "", "Partenaire": "st-termine", "Pas maintenant": "st-attente", "Nurturing": "st-relire" };
 const issChip = (i, always = false) => i && (always || lab(i) !== "En cours") ? `<span class="chip ${ISS_CL[lab(i)] ?? ""}">${esc(lab(i))}</span>` : "";
@@ -137,7 +149,8 @@ function ago(iso) {
   const d = Math.round((new Date(today()) - new Date(String(iso).slice(0, 10))) / 86_400_000);
   return d <= 0 ? "aujourd'hui" : d === 1 ? "hier" : d < 60 ? `il y a ${d} j` : `il y a ${Math.round(d / 30)} mois`;
 }
-const isActive = (p) => ["En cours", "Nurturing", ""].includes(lab(p.issue)) && lab(p.etape) !== "Gagné";
+/** Même règle que la fonction pistes : une piste du sourcing n'est pas active (08/12/2026). */
+const isActive = (p) => ["En cours", "Nurturing", ""].includes(lab(p.issue)) && lab(p.etape) !== "Gagné" && !estSourcing(p);
 const mobile = () => window.matchMedia("(max-width: 900px)").matches;
 const byId = (id) => (S.items || []).find((x) => x.id === id);
 const avs = (ids) => `<span class="avs">${ids.slice(0, 3).map((id) => S.cn[id] ? `<span class="av" title="${esc(S.cn[id])}" aria-hidden="true">${esc(initials(S.cn[id]))}</span>` : "").join("")}</span>`;
@@ -172,11 +185,11 @@ function render() {
   let body;
   if (S.error) body = `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(S.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`;
   else if (!S.items) body = `<div class="card"><p class="empty">Chargement des pistes depuis Notion…</p></div>`;
-  else body = `${staleBanner(S.synchro)}` + (f.mode === "pilotage" ? pilotage() : lignes ? syncLine(mobile() && f.mode === "tableau" ? " Sur téléphone, le tableau s'affiche en lignes." : "") + lignesHTML(CTX) : (reseauEtat().items ? formBox() : "") + tableau());
+  else body = `${staleBanner(S.synchro)}` + (f.mode === "pilotage" ? pilotage() : lignes ? syncLine(mobile() && f.mode === "tableau" ? " Sur téléphone, le tableau s'affiche en lignes." : "") + lignesHTML(CTX) : (reseauEtat().items ? formBox() : "") + groupeSourcing(CTX, S.f.q.trim()) + tableau());
   const active = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   host.innerHTML = head + body;
   if (active === "pi-q" || active === "pl-q") { const i = $("#" + active, host); i?.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
-  else if (active && /^(rz-|ln-)/.test(active)) $("#" + CSS.escape(active), host)?.focus();
+  else if (active && /^(rz-|ln-|so-)/.test(active)) $("#" + CSS.escape(active), host)?.focus();
   // Après une écriture depuis une ligne, le focus revient sur son menu « ⋯ » (geste au clavier).
   if (S.focus && !S.busy.size) { host.querySelector(S.focus)?.focus(); S.focus = null; }
 }
@@ -202,6 +215,7 @@ function pilotage() {
     <div class="kpi ${sans.length ? "alert" : ""}"><b>${sans.length}</b><span>Sans prochaine action</span><small>pistes actives sans tâche ouverte</small></div>
     <div class="kpi"><b>${j1(pond).replace(" j", "")}<small> j</small></b><span>Jours pondérés</span><small>pipe ouvert, formule Notion</small></div>
   </div>
+  ${ligneMesure(sy)}
   ${reperesReseau()}
   <div class="grid2 pi-top">${entonnoir()}${effort(e)}</div>
   <div class="grid2">
@@ -284,7 +298,8 @@ function pisteCard(p, drag) {
 
 function tableau() {
   const list = filtered(true);
-  const cols = S.etapes.map((st) => {
+  // Les colonnes sont les étapes du pipe : les pistes du sourcing sont dans leur groupe, au-dessus (08/12/2026).
+  const cols = etapesPipe(S.etapes).map((st) => {
     const items = list.filter((p) => p.etape === st);
     return `<section class="col" data-pidrop="${esc(st)}"><div class="col-h"><i class="dot" style="background:${stCol(st)}"></i>${esc(lab(st))}<span class="n">${items.length}</span></div>${items.map((p) => pisteCard(p, true)).join("") || `<p class="small muted" style="padding:6px">Glisser une piste ici</p>`}</section>`;
   }).join("");
@@ -322,7 +337,7 @@ async function update(id, changes, msg, avant) {
   load(true); // synthèse recalculée par la fonction
   return r;
 }
-const LIST_KEYS = ["nom", "etape", "issue", "prio", "taille", "tags", "leadOpportunite", "caEstime", "caReel", "joursEstimes", "probabilite", "joursPonderes", "noteLibre", "noteLibreDate", "prochaine", "autresTaches", "prochaineCalculee", "dateSignature", "derniereInteraction", "contacts", "projets", "modifie"];
+const LIST_KEYS = ["nom", "etape", "issue", "scoreDur", "voie", "siren", "trieLe", "resume", "prio", "taille", "tags", "leadOpportunite", "caEstime", "caReel", "joursEstimes", "probabilite", "joursPonderes", "noteLibre", "noteLibreDate", "prochaine", "autresTaches", "prochaineCalculee", "dateSignature", "derniereInteraction", "contacts", "projets", "modifie"];
 const pickList = (p) => Object.fromEntries(LIST_KEYS.map((k) => [k, p[k]]));
 
 async function withBusy(key, fn) {
@@ -441,7 +456,8 @@ async function openNewPiste(contactId) {
     if (c && !o.f.nom) o.f.nom = [String(c.nom).trim(), org].filter(Boolean).join(" - ");
   }
   if (o.schema) {
-    o.f.etape = o.f.etape || o.schema.etapes?.[0] || "";
+    // Étape par défaut : Prospect identifié, jamais Sourcing agent ni une option ajoutée plus tard en tête (08/12/2026).
+    o.f.etape = o.f.etape || o.schema.etapeDefaut || etapeParDefaut(o.schema.etapes);
     if (!o.f.tag) o.f.tag = (o.schema.origines || []).find((t) => lab(t) === "Réseau") || "";
   }
   renderDrawer();
@@ -467,7 +483,7 @@ function renderNew(o) {
     ${o.err ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.err)}</span></div>` : ""}
     ${!sc ? `<p class="empty">${o.err ? "" : "Chargement des champs…"}</p>` : `<form class="form" id="np-form" onsubmit="return false">
       <div class="fld wide"><label for="np-n">Nom</label><input id="np-n" data-np="nom" value="${esc(f.nom)}" required autocomplete="off" placeholder="Structure ou personne, sujet" ${dis}></div>
-      <div class="fld"><label for="np-st">Étape${og("pistes", "Status")}</label><select class="sel" id="np-st" data-np="etape" ${dis}>${opt(sc.etapes, f.etape)}</select></div>
+      <div class="fld"><label for="np-st">Étape${og("pistes", "Status")}</label><select class="sel" id="np-st" data-np="etape" ${dis}>${opt(etapesPipe(sc.etapes), f.etape)}</select></div>
       <div class="fld"><label for="np-prio">Priorité${og("pistes", "Prio")}</label><select class="sel" id="np-prio" data-np="prio" ${dis}>${opt(sc.editable?.Prio?.options, f.prio, "Non renseignée", prioLab)}</select></div>
       <div class="fld"><label for="np-tag">Origine${og("pistes", "Tags")}</label><select class="sel" id="np-tag" data-np="tag" ${dis}>${opt(sc.origines, f.tag, "Non renseignée")}</select></div>
       <div class="fld wide"><span class="lb">Contacts${og("pistes", "👱‍♀️ Contacts")}</span>${jetonsHTML({
@@ -731,6 +747,8 @@ window.addEventListener("cockpit:tache-etat", (e) => {
 const CTX = {
   S, update, withBusy, planForm, stars, starsN, stCol,
   render: () => render(),
+  // Geste Retenir du sourcing (sourcing.js) : la piste renvoyée par la fonction remplace celle de la liste, puis tout est relu.
+  majPiste: (id, p) => { if (S.items) { const i = S.items.findIndex((x) => x.id === id); if (i >= 0) S.items[i] = { ...S.items[i], ...pickList(p) }; } if (S.open?.id === id) reloadOpen(id); load(true); },
   ici: () => !!host && actif() && document.body.contains(host),
   relireReseau: () => chargerReseau(),
   // « Gagnée » du menu : la fiche s'ouvre avec la confirmation existante.
@@ -739,6 +757,7 @@ const CTX = {
 
 export function bindPistesEvents(root) {
   bindLignes(root, CTX);
+  bindSourcing(root, CTX);
   root.addEventListener("click", (e) => {
     if (!host || !root.contains(host)) return;
     const f = e.target.closest("[data-pif]");

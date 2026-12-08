@@ -1597,3 +1597,24 @@ button.ev { font: inherit; text-align: left; }
   .voyant .vy-ok { display: grid; place-items: center; height: 24px; color: var(--teal-strong); }
   .voyant .vy-c { display: block; font-size: 12.5px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 }
+/* Pistes du sourcing (08/12/2026) : groupe à part en tête de l'écran Pistes, gris, hors du pipe. */
+.so-grp { border: 1.5px dashed var(--line-dashed); background: color-mix(in srgb, #8a9291 9%, var(--surface)); border-radius: var(--r-card); padding: 4px 12px 10px; margin: 0 0 14px; min-width: 0; }
+.so-h { appearance: none; cursor: pointer; border: 0; background: none; color: var(--ink); width: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0 6px; font: 700 14px var(--font-body); text-align: left; }
+.so-h .so-ic { font-size: 16px; line-height: 1; }
+.so-h .cnt { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-chip); padding: 0 8px; font-size: 12.5px; }
+.so-h .so-sub { color: var(--ink-subtle); font-weight: 400; font-size: 12.5px; }
+.so-h .so-chev { margin-left: auto; transition: transform .15s; }
+.so-h[aria-expanded="true"] .so-chev { transform: rotate(180deg); }
+.so-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.so-card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid #8a9291; border-radius: var(--r-card); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.so-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.so-n { font-weight: 700; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; flex: 1 1 140px; min-width: 0; }
+.so-n:hover { text-decoration: underline; text-underline-offset: 3px; }
+.so-dur { font-variant-numeric: tabular-nums; }
+.so-res { margin: 0; font-size: 13.5px; color: var(--ink-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.so-cs { margin: 0; color: var(--ink-muted); display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.so-act { display: flex; flex-wrap: wrap; gap: 6px; }
+.so-aide { margin: 0; }
+.so-card .planf { margin-top: 0; }
+.so-mesure { margin: -4px 0 14px; color: var(--ink-muted); }
+.so-mesure b { color: var(--ink); }
