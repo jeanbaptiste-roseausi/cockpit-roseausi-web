@@ -305,7 +305,7 @@ function detailSec(o) {
   const t = o.task;
   if (o.detail === undefined || o.detailVieux) setTimeout(() => { if (S.open === o && (o.detail === undefined || o.detailVieux)) loadDetail(o, false, !!o.detail); }, 0);
   const url = t?.url || `https://www.notion.so/${nid(o.id)}`;
-  return `<p class="small muted dtl-h">Corps de la page Notion de la tâche. Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-tdetail="frais">${ic("refresh", "ic-sm")}Relire</button></p>
+  return `<p class="small muted dtl-h">Corps de la page Notion de la tâche. « Éditer » ouvre le texte en Markdown. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-tdetail="frais">${ic("refresh", "ic-sm")}Relire</button></p>
     ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette tâche.", src: "todo", apres: boutonsLivrables(o), edit: true })}`;
 }
 

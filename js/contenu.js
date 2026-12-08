@@ -4,11 +4,13 @@
 // Les bascules (transcript) et les sous-pages se lisent quand on les ouvre (GET /journal/:id/contenu/:bloc).
 // 26/11/2026 : réutilisé pour l'onglet Mémoire de la fiche contact (GET /contacts/:id/memoire), via `src`.
 // 30/11/2026 : et pour l'onglet Détail de la fiche tâche (GET /todo/:id/detail).
-// 08/12/2026 : onglet « Détail » de la tâche, du contact, de la piste et de l'échange, modifiable au clic (option
-// `edit` de contenuHTML) : paragraphe, titre, puce, liste numérotée ou case à cocher de texte simple, ouvert sur place,
-// Entrée ou Enregistrer écrit dans Notion, Échap ou Annuler referme ; « + Ajouter une ligne » en fin de section et de
-// page ; message avec Annuler ; refus « Ce passage a changé dans Notion » et relecture. Mentions, liens, couleurs,
-// tableaux, bascules, sous-pages, colonnes et blocs synchronisés restent en lecture (_shared/contenu_edition.ts).
+// 08/12/2026 : onglet « Détail » de la tâche, du contact, de la piste et de l'échange, modifiable (option `edit` de
+// contenuHTML). Le même jour, l'édition au clic passage par passage est remplacée par un bouton « Éditer » en haut de
+// l'onglet : tout le corps s'ouvre en Markdown (GET /<base>/:id/detail/markdown, une ligne par bloc, lignes protégées
+// ⟦…⟧ pour ce qui se modifie dans Notion), Enregistrer ou un clic en dehors de la zone écrit les seules lignes
+// changées (POST /<base>/:id/detail/markdown, _shared/contenu_markdown.ts), Échap referme sans enregistrer. Message
+// avec Annuler (même enregistrement en sens inverse). Page changée dans Notion entre-temps ou ligne protégée touchée :
+// rien n'est écrit, le texte reste ouvert avec la raison.
 import { journalApi, contactsApi, todoApi, pistesApi, detailApi } from "./api.js";
 import { esc, ic, toast, toastUndo } from "./ui.js";
 import { ajusterAuto } from "./hauteur.js";
@@ -47,69 +49,22 @@ const plain = (r) => (r || []).map((s) => s.x).join("").trim();
 
 const LISTES = { bulleted_list_item: "ul", numbered_list_item: "ol", to_do: "todo" };
 
-// ---- Édition au clic (08/12/2026) ----
-const EDITABLES = new Set(["paragraph", "titre", "bulleted_list_item", "numbered_list_item", "to_do"]);
-/** Texte simple : ni mention, ni lien, ni couleur (le serveur refait la même vérification sur le bloc Notion). */
-const simple = (r) => (r || []).every((s) => !s.page && !s.href && !s.m && !s.k);
-const modifiable = (b, ctx) => !!(ctx.edit && b.id && EDITABLES.has(b.t) && (b.t !== "titre" || (b.niveau || 2) <= 3) && simple(b.r));
-/** Texte brut exact du bloc (comparé par le serveur au texte actuel dans Notion). */
-const brut = (r) => (r || []).map((s) => s.x).join("");
-/** Segments → Markdown simple : **gras**, *italique*, __souligné__, ~~barré~~, `code` (même règle que le serveur). */
-function segEnMd(s) {
-  let t = s.c ? s.x.replace(/`/g, "") : s.x.replace(/[\\*`]/g, (c) => "\\" + c).replace(/__/g, "\\_\\_").replace(/~~/g, "\\~\\~");
-  if (!t) return "";
-  if (s.c) t = "`" + t + "`";
-  if (s.s) t = `~~${t}~~`;
-  if (s.u) t = `__${t}__`;
-  if (s.i) t = `*${t}*`;
-  if (s.b) t = `**${t}**`;
-  return t;
-}
-export const segsEnMd = (r) => (r || []).map(segEnMd).join("");
-
-let EDIT = null;           // { src, entree, bloc | ajout, md, md0, avant, titre, busy }
-const DOCS = new Map();    // entrée → contenu affiché en mode édition (modifié sur place après chaque écriture)
-const VUES = {};           // src → { redessiner, relire }
-const EN_VOL = new Set();  // cases en cours d'écriture
-
-const sale = () => !!EDIT && EDIT.md !== EDIT.md0;
-const editeurHTML = (titre = false) => `<div class="ped${titre ? " ped-titre" : ""}" data-eform>
-  <label class="sr" for="ped-x">${EDIT.ajout ? "Nouvelle ligne" : "Modifier le passage"}</label>
-  <textarea id="ped-x" class="ped-x" data-etxt rows="1" spellcheck="true" enterkeyhint="done" ${EDIT.busy ? "disabled" : ""} placeholder="${EDIT.ajout ? "Nouvelle ligne" : ""}">${esc(EDIT.md)}</textarea>
-  <div class="ped-b"><button type="button" class="btn sm pri" data-esave ${EDIT.busy ? "disabled" : ""}>${EDIT.busy ? "Enregistrement…" : "Enregistrer"}</button><button type="button" class="btn sm" data-eannul ${EDIT.busy ? "disabled" : ""}>Annuler</button><span class="small muted ped-h">Entrée enregistre, Maj+Entrée va à la ligne, Échap annule</span></div></div>`;
-const enEdition = (b, ctx) => EDIT && !EDIT.ajout && EDIT.entree === ctx.entree && EDIT.bloc === b.id;
-const attrs = (b) => ` data-ebloc="${esc(b.id)}" tabindex="0" title="Cliquer pour modifier"`;
-
-function ajoutHTML(apres, ctx) {
-  const cle = apres || "fin";
-  if (EDIT?.ajout === cle && EDIT.entree === ctx.entree) return editeurHTML();
-  return `<p class="ped-add"><button type="button" class="lnk ped-plus" data-eajout="${esc(cle)}">+ Ajouter une ligne</button></p>`;
-}
-
 function blocsHTML(blocs, ctx) {
   const out = [];
   let liste = null;
   const fermer = () => { if (liste) { out.push(liste === "ol" ? "</ol>" : "</ul>"); liste = null; } };
-  const sous = { ...ctx, haut: false };
-  (blocs || []).forEach((b, i) => {
-    // Fin de section (titre de niveau 1 ou 2) : « + Ajouter une ligne » après le dernier bloc de la section.
-    if (ctx.haut && b.t === "titre" && (b.niveau || 2) <= 2 && i > 0 && blocs[i - 1].id) { fermer(); out.push(ajoutHTML(blocs[i - 1].id, ctx)); }
+  (blocs || []).forEach((b) => {
     const l = LISTES[b.t];
     if (l) {
       if (liste !== l) { fermer(); out.push(l === "ol" ? "<ol>" : l === "todo" ? `<ul class="todo">` : "<ul>"); liste = l; }
-      const ok = modifiable(b, ctx);
-      const box = l !== "todo" ? ""
-        : ok ? `<button type="button" class="tdbox ped-coche ${b.coche ? "on" : ""}" data-ecoche="${esc(b.id)}" aria-pressed="${b.coche ? "true" : "false"}" aria-label="${b.coche ? "Décocher" : "Cocher"} : ${esc(brut(b.r).slice(0, 80))}" ${EN_VOL.has(b.id) ? "disabled" : ""}>${b.coche ? "✓" : ""}</button>`
-        : `<span class="tdbox ${b.coche ? "on" : ""}" role="img" aria-label="${b.coche ? "Fait" : "À faire"}">${b.coche ? "✓" : ""}</span>`;
-      const corps = ok && enEdition(b, ctx) ? `<div class="ped-li">${editeurHTML()}</div>` : `<span${ok ? ` class="ped-ok"${attrs(b)}` : ""}>${rt(b.r, ctx.fiches)}</span>`;
-      out.push(`<li${b.coche ? ` class="done"` : ""}>${box}${corps}${b.enfants?.length ? blocsHTML(b.enfants, sous) : ""}</li>`);
+      const box = l === "todo" ? `<span class="tdbox ${b.coche ? "on" : ""}" role="img" aria-label="${b.coche ? "Fait" : "À faire"}">${b.coche ? "✓" : ""}</span>` : "";
+      out.push(`<li${b.coche ? ` class="done"` : ""}>${box}<span>${rt(b.r, ctx.fiches)}</span>${b.enfants?.length ? blocsHTML(b.enfants, ctx) : ""}</li>`);
       return;
     }
     fermer();
     out.push(bloc(b, ctx));
   });
   fermer();
-  if (ctx.haut && ctx.fin) out.push(ajoutHTML(null, ctx));
   return out.join("");
 }
 
@@ -128,13 +83,10 @@ function bloc(b, ctx) {
   return blocSeul(b, ctx) + plus;
 }
 function blocSeul(b, ctx) {
-  // Enfants : modifiables sous un paragraphe (comme sous une puce), en lecture dans tout autre bloc.
-  const kids = b.enfants?.length ? blocsHTML(b.enfants, { ...ctx, haut: false, edit: ctx.edit && b.t === "paragraph" }) : "";
-  const ok = modifiable(b, ctx);
-  if (ok && enEdition(b, ctx)) return editeurHTML(b.t === "titre") + kids;
+  const kids = b.enfants?.length ? blocsHTML(b.enfants, ctx) : "";
   switch (b.t) {
-    case "paragraph": { const h = rt(b.r, ctx.fiches); return h || kids ? `<p${ok && h ? ` class="ped-ok"${attrs(b)}` : ""}>${h}</p>${kids}` : ""; }
-    case "titre": return `<h4 class="n${b.niveau || 2}${ok ? " ped-ok" : ""}"${ok ? attrs(b) : ""}>${rt(b.r, ctx.fiches)}</h4>`;
+    case "paragraph": { const h = rt(b.r, ctx.fiches); return h || kids ? `<p>${h}</p>${kids}` : ""; }
+    case "titre": return `<h4 class="n${b.niveau || 2}">${rt(b.r, ctx.fiches)}</h4>`;
     case "quote": return `<blockquote>${rt(b.r, ctx.fiches)}${kids}</blockquote>`;
     case "callout": return `<div class="pgcallout">${b.icone ? `<span aria-hidden="true">${esc(b.icone)}</span>` : ""}<div>${rt(b.r, ctx.fiches)}${kids}</div></div>`;
     case "code": return `<pre><code>${esc(plain(b.r))}</code></pre>`;
@@ -171,169 +123,193 @@ function table(b, ctx) {
   return `<div class="pgtbl${head ? " stack" : ""}"><table>${head ? `<thead><tr>${head.map((c) => `<th>${rt(c, ctx.fiches)}</th>`).join("")}</tr></thead>` : ""}<tbody>${body.map((r) => `<tr>${r.map((c, i) => `<td${labs[i] ? ` data-l="${esc(labs[i])}"` : ""}>${rt(c, ctx.fiches)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 
+
 /**
  * HTML du compte rendu.
  * @param {object|null} c réponse de GET /journal/:id/contenu (null : chargement)
- * @param {{entree:string, url:string, erreur?:string}} o
+ * @param {{entree:string, url:string, erreur?:string, edit?:boolean, src?:string}} o
  */
 export function contenuHTML(c, o) {
+  const src = o.src || "journal";
+  const ouvert = !!o.edit && MD?.entree === o.entree && MD.src === src;
+  const attr = `data-pgentree="${esc(o.entree)}" data-pgsrc="${esc(src)}"`;
+  // Édition en Markdown ouverte : elle remplace la lecture, même pendant une relecture du corps.
+  if (ouvert) { setTimeout(focusMd, 0); return `<div class="pgbody" ${attr} data-pgedit>${editeurMd()}</div>`; }
   if (o.erreur) return `<div class="pgbody"><p class="empty">${esc(o.erreur)}</p></div>`;
   if (!c) return `<div class="pgbody"><p class="empty">Chargement depuis Notion…</p></div>`;
-  const src = o.src || "journal";
-  // Édition (08/12/2026) : jamais quand le corps est lu dans des sous-pages (les blocs sont ceux d'une autre page).
+  // Jamais quand le corps est lu dans des sous-pages (les blocs sont ceux d'une autre page).
   const edit = !!o.edit && !c.suivies?.length && Array.isArray(c.blocs);
-  if (edit) { DOCS.set(o.entree, c); if (EDIT?.entree === o.entree) setTimeout(focusEditeur, 0); }
-  else if (EDIT?.entree === o.entree && !o.partiel) EDIT = null;
-  const ctx = { entree: o.entree, url: o.url, fiches: c.fiches || {}, apres: o.apres || null, edit, haut: edit, fin: edit && !c.tronque };
-  const attr = `data-pgentree="${esc(o.entree)}" data-pgsrc="${esc(src)}"${edit ? " data-pgedit" : ""}`;
-  if (c.vide) return `<div class="pgbody" ${attr}><p class="empty">${esc(o.vide || "Pas de compte rendu dans Notion.")}</p>${ctx.fin ? ajoutHTML(null, ctx) : ""}</div>`;
-  return `<div class="pgbody" ${attr}>${blocsHTML(c.blocs, ctx)}${c.tronque ? suite(ctx) : ""}</div>`;
+  const ctx = { entree: o.entree, url: o.url, fiches: c.fiches || {}, apres: o.apres || null };
+  const barre = edit ? `<div class="pmd-bar"><button type="button" class="btn sm" data-pmdouvrir aria-label="Éditer le texte de la page en Markdown">${ic("pen", "ic-sm")}Éditer</button></div>` : "";
+  if (c.vide) return `<div class="pgbody" ${attr}${edit ? " data-pgedit" : ""}>${barre}<p class="empty">${esc(o.vide || "Pas de compte rendu dans Notion.")}</p></div>`;
+  return `<div class="pgbody" ${attr}${edit ? " data-pgedit" : ""}>${barre}${blocsHTML(c.blocs, ctx)}${c.tronque ? suite(ctx) : ""}</div>`;
 }
+
 
 const LIRE_BLOC = {
   journal: (e, b) => journalApi.bloc(e, b), contacts: (e, b) => contactsApi.memoireBloc(e, b), todo: (e, b) => todoApi.detailBloc(e, b),
   pistes: (e, b) => pistesApi.detailBloc(e, b),
 };
 
-// ---- Édition : recherche du bloc, écriture, Annuler ----
+// ---- Édition en Markdown (08/12/2026) ----
 
-/** Bloc `id` dans le contenu (et la liste qui le contient). */
-function trouver(blocs, id) {
-  for (let i = 0; i < (blocs || []).length; i++) {
-    const b = blocs[i];
-    if (b.id === id) return { b, liste: blocs, i };
-    const k = trouver(b.enfants, id);
-    if (k) return k;
-  }
-  return null;
-}
-const blocDe = (entree, id) => trouver(DOCS.get(entree)?.blocs, id)?.b ?? null;
+let MD = null; // { src, entree, md0, md, etat: "lecture" | "ouvert" | "envoi", erreur, conflit, bloque, sel, top }
+const VUES = {}; // src → { redessiner, relire }
 const vue = (src) => VUES[src] || { redessiner: () => {}, relire: () => {} };
-const redessiner = (src) => vue(src).redessiner();
-/** Conflit ou bloc disparu : message, puis la vue relit le corps dans Notion. */
-function relire(src, entree, e) {
-  if (EDIT?.entree === entree) EDIT = null;
-  toast(e.message || "Ce passage a changé dans Notion, je relis la page.", "err");
-  oublierBlocs(entree);
+const sale = () => !!MD && MD.etat !== "lecture" && MD.md !== MD.md0;
+
+const AIDE = `<details class="pmd-aide"><summary>Aide Markdown</summary><ul class="small">
+  <li><code># Titre</code>, <code>## Sous-titre</code>, <code>### Petit titre</code></li>
+  <li><code>- puce</code>, <code>1. ligne numérotée</code>, <code>- [ ] case</code>, <code>- [x] case cochée</code>, <code>&gt; citation</code>, <code>---</code> séparateur</li>
+  <li><code>**gras**</code>, <code>*italique*</code>, <code>__souligné__</code>, <code>~~barré~~</code>, <code>\`code\`</code></li>
+  <li>Deux espaces en début de ligne : sous la ligne du dessus (puce imbriquée).</li>
+  <li><code>\\</code> en fin de ligne : retour à la ligne dans le même paragraphe.</li>
+  <li>Une ligne vide est un paragraphe vide. Une ligne effacée part à la corbeille de Notion.</li>
+  <li>Les lignes <code>⟦…⟧</code> sont des blocs qui se modifient dans Notion (tableau, bascule, lien, mention…) : laisse-les telles quelles et à leur place.</li>
+</ul></details>`;
+
+function editeurMd() {
+  const E = MD;
+  if (E.etat === "lecture") return `<div class="pmd" data-pmd><p class="empty">Ouverture du texte depuis Notion…</p></div>`;
+  const busy = E.etat === "envoi";
+  const banniere = E.conflit
+    ? `<div class="pmd-msg err" role="alert"><p>${esc(E.erreur)}</p><p><button type="button" class="btn sm" data-pmdrepartir>Copier mon texte et repartir de Notion</button></p></div>`
+    : E.erreur ? `<div class="pmd-msg err" role="alert"><p>${esc(E.erreur)}</p></div>` : "";
+  return `<div class="pmd" data-pmd>
+  <div class="pmd-bar pmd-tete"><button type="button" class="btn sm pri" data-pmdsave ${busy ? "disabled" : ""}>${busy ? "Enregistrement…" : "Enregistrer"}</button><button type="button" class="btn sm" data-pmdfermer ${busy ? "disabled" : ""}>Fermer sans enregistrer</button><span class="small muted pmd-h">Un clic en dehors enregistre, Échap ferme sans enregistrer</span></div>
+  ${banniere}
+  <label class="sr" for="pmd-x">Texte de la page en Markdown</label>
+  <textarea id="pmd-x" class="pmd-x" data-pmdtxt rows="8" spellcheck="true" autocapitalize="sentences" ${busy ? "readonly" : ""}>${esc(E.md)}</textarea>
+  ${AIDE}</div>`;
+}
+
+/** Barre Enregistrer collée sous la barre d'onglets de la fiche (elle-même collée en haut, sur une ou deux lignes). */
+function placerBarre() {
+  const tete = document.querySelector("[data-pmd] .pmd-tete");
+  if (!tete) return;
+  let haut = 0;
+  for (let p = tete.parentElement; p; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (/(auto|scroll)/.test(cs.overflowY)) {
+      const nav = p.querySelector(".cnav");
+      if (nav && getComputedStyle(nav).position === "sticky") haut = Math.max(0, nav.getBoundingClientRect().height + (parseFloat(getComputedStyle(nav).top) || 0));
+      break;
+    }
+  }
+  tete.style.top = `${Math.round(haut)}px`;
+}
+window.addEventListener("resize", placerBarre);
+
+function focusMd() {
+  const ta = document.querySelector("textarea[data-pmdtxt]");
+  if (!ta || !MD) return;
+  placerBarre();
+  ajusterAuto(ta); // hauteur qui suit le texte, plafond commun du cockpit (hauteur.js)
+  if (MD.top != null) ta.scrollTop = MD.top;
+  if (document.activeElement === ta || MD.etat !== "ouvert" || !MD.focus) return;
+  MD.focus = false;
+  ta.focus({ preventScroll: true });
+  const n = MD.sel ?? 0;
+  try { ta.setSelectionRange(n, n); } catch { /* */ }
+}
+
+const redessinerMd = () => { if (MD) vue(MD.src).redessiner(); };
+
+async function ouvrirMd(src, entree) {
+  if (MD && MD.entree !== entree && sale()) { toast("Enregistre ou ferme d'abord le texte en cours.", "err"); return; }
+  const E = MD = { src, entree, etat: "lecture", md0: "", md: "", erreur: "", conflit: false, bloque: false, sel: 0, top: 0, focus: true };
+  redessinerMd();
+  try {
+    const r = await detailApi.markdown(src, entree);
+    if (MD !== E) return;
+    Object.assign(E, { etat: "ouvert", md0: r.md, md: r.md });
+  } catch (e) {
+    if (MD === E) MD = null;
+    toast(e.message || "Notion n'a pas répondu, le texte ne s'ouvre pas.", "err");
+  }
+  vue(src).redessiner();
+}
+
+function fermerMd() {
+  if (!MD || MD.etat === "envoi") return;
+  const src = MD.src;
+  MD = null;
+  vue(src).redessiner();
+}
+
+const nb = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+const bilan = (r) => [r.modifiees && nb(r.modifiees, "modifiée", "modifiées"), r.ajoutees && nb(r.ajoutees, "ajoutée", "ajoutées"), r.retirees && nb(r.retirees, "retirée", "retirées")].filter(Boolean).join(", ");
+
+async function enregistrerMd() {
+  const E = MD;
+  if (!E || E.etat !== "ouvert") return;
+  if (E.md === E.md0) { fermerMd(); return; }
+  E.etat = "envoi"; E.erreur = ""; E.conflit = false;
+  redessinerMd();
+  const { src, entree, md0 } = E;
+  try {
+    const r = await detailApi.enregistrer(src, entree, { avant: md0, md: E.md });
+    if (MD === E) MD = null;
+    vue(src).relire(entree);
+    const n = r.modifiees + r.ajoutees + r.retirees;
+    if (!n) { toast("Rien à changer dans Notion."); return; }
+    toastUndo(`Enregistré dans Notion : ${bilan(r)}.`, () => annulerMd(src, entree, r.md, md0), 8000);
+  } catch (e) {
+    if (e?.code === "partiel") {
+      if (MD === E) MD = null;
+      toast(e.message, "err");
+      vue(src).relire(entree);
+      return;
+    }
+    E.etat = "ouvert"; E.bloque = true; E.focus = true;
+    E.conflit = e?.status === 409 || e?.code === "change";
+    E.erreur = e?.message || "Notion n'a pas répondu, rien n'a été enregistré.";
+    if (MD === E) redessinerMd();
+    else toast(E.erreur, "err");
+  }
+}
+
+async function annulerMd(src, entree, apres, avant) {
+  try {
+    await detailApi.enregistrer(src, entree, { avant: apres, md: avant, annuler: true });
+    toast("Texte d'avant remis dans Notion.");
+  } catch (e) {
+    toast(e?.status === 409 || e?.code === "change" ? "La page a changé dans Notion depuis, Annuler n'a rien écrit." : (e.message || "Notion n'a pas répondu, rien n'a changé."), "err");
+  }
   vue(src).relire(entree);
 }
-const conflit = (e) => e?.status === 409 || e?.status === 404 || e?.code === "change" || e?.code === "bloc_absent";
 
-function ouvrir(src, entree, bloc) {
-  const b = blocDe(entree, bloc);
-  if (!b) return;
-  if (sale() && !(EDIT.entree === entree && EDIT.bloc === bloc)) { toast("Enregistre ou annule d'abord le passage en cours."); focusEditeur(true); return; }
-  const md = segsEnMd(b.r);
-  EDIT = { src, entree, bloc, md, md0: md, avant: brut(b.r), titre: b.t === "titre", busy: false, sel: null };
-  redessiner(src);
-}
-function ouvrirAjout(src, entree, cle) {
-  if (sale()) { toast("Enregistre ou annule d'abord le passage en cours."); focusEditeur(true); return; }
-  EDIT = { src, entree, ajout: cle, md: "", md0: "", busy: false, sel: null };
-  redessiner(src);
-}
-function fermerEditeur() { const src = EDIT?.src; EDIT = null; if (src) redessiner(src); }
-
-async function enregistrer() {
-  const E = EDIT;
-  if (!E || E.busy) return;
-  const md = E.titre ? E.md.replace(/\s*\n\s*/g, " ") : E.md;
-  if (E.ajout ? !md.trim() : md === E.md0) { fermerEditeur(); return; }
-  E.busy = true; redessiner(E.src);
-  const { src, entree } = E;
+/** Conflit : le brouillon part dans le presse-papiers, le texte de Notion est rouvert. */
+async function repartirMd() {
+  const E = MD;
+  if (!E) return;
+  let copie = false;
+  try { await navigator.clipboard.writeText(E.md); copie = true; } catch { /* refusé */ }
+  E.etat = "lecture"; redessinerMd();
   try {
-    if (E.ajout) {
-      const r = await detailApi.ligne(src, entree, { apres: E.ajout === "fin" ? null : E.ajout, texte: md });
-      const doc = DOCS.get(entree);
-      if (doc) {
-        const nb = { t: "paragraph", id: r.bloc, r: r.r };
-        const i = r.apres ? doc.blocs.findIndex((x) => x.id === r.apres) : -1;
-        if (i >= 0) doc.blocs.splice(i + 1, 0, nb); else doc.blocs.push(nb);
-        doc.vide = false;
-      }
-      if (EDIT === E) EDIT = null;
-      redessiner(src);
-      toastUndo("Ligne ajoutée dans Notion.", () => retirerAjout(src, entree, r));
-    } else {
-      const r = await detailApi.modifier(src, entree, E.bloc, { avant: E.avant, apres: md });
-      const b = blocDe(entree, E.bloc);
-      if (b) b.r = r.r;
-      if (EDIT === E) EDIT = null;
-      redessiner(src);
-      toastUndo("Enregistré dans Notion.", () => annulerModif(src, entree, r));
-    }
+    const r = await detailApi.markdown(E.src, E.entree);
+    if (MD !== E) return;
+    Object.assign(E, { etat: "ouvert", md0: r.md, md: r.md, erreur: "", conflit: false, bloque: false, sel: 0, top: 0, focus: true });
+    toast(copie ? "Texte de Notion rouvert, le tien est dans le presse-papiers." : "Texte de Notion rouvert.");
   } catch (e) {
-    if (conflit(e)) { relire(src, entree, e); return; }
-    E.busy = false;
-    toast(e.message || "Notion n'a pas répondu, rien n'a changé.", "err");
-    redessiner(src);
+    if (MD === E) { E.etat = "ouvert"; E.erreur = e.message || "Notion n'a pas répondu."; }
   }
+  redessinerMd();
 }
 
-async function annulerModif(src, entree, r) {
-  try {
-    const x = await detailApi.annuler(src, entree, { bloc: r.bloc, apres: r.apres, riche: r.riche_avant, coche_avant: r.coche_avant, coche_apres: r.coche_apres });
-    const b = blocDe(entree, r.bloc);
-    if (b) { b.r = x.r; if (typeof x.coche === "boolean") b.coche = x.coche; }
-    redessiner(src);
-    toast(r.coche_avant !== r.coche_apres && r.avant === r.apres ? "Case remise comme avant dans Notion." : "Texte d'avant remis dans Notion.");
-  } catch (e) { if (conflit(e)) relire(src, entree, e); else toast(e.message, "err"); }
-}
-async function retirerAjout(src, entree, r) {
-  try {
-    await detailApi.annuler(src, entree, { retirer: r.bloc, texte: r.texte });
-    const k = trouver(DOCS.get(entree)?.blocs, r.bloc);
-    if (k) k.liste.splice(k.i, 1);
-    redessiner(src);
-    toast("Ligne retirée (corbeille de Notion).");
-  } catch (e) { if (conflit(e)) relire(src, entree, e); else toast(e.message, "err"); }
-}
+// Clic en dehors de la zone : enregistre (sauf message de refus encore affiché, ou message Annuler).
+document.addEventListener("click", (e) => {
+  if (!MD || MD.etat !== "ouvert") return;
+  const t = e.target;
+  if (!(t instanceof Element) || !t.isConnected || t.closest("[data-pmd], #toast, [data-pmdouvrir]")) return;
+  if (!document.querySelector("[data-pmd]")) return; // onglet déjà quitté : le texte reste ouvert pour le retour
+  if (MD.md === MD.md0) { fermerMd(); return; }
+  if (MD.bloque) return;
+  enregistrerMd();
+}, true);
+window.addEventListener("beforeunload", (e) => { if (sale()) { e.preventDefault(); e.returnValue = ""; } });
 
-async function cocher(src, entree, id) {
-  const b = blocDe(entree, id);
-  if (!b || EN_VOL.has(id)) return;
-  const avant = !!b.coche;
-  b.coche = !avant; EN_VOL.add(id); redessiner(src);
-  try {
-    const r = await detailApi.modifier(src, entree, id, { avant: brut(b.r), coche: !avant });
-    EN_VOL.delete(id);
-    if (typeof r.coche === "boolean") b.coche = r.coche;
-    redessiner(src);
-    toastUndo(b.coche ? "Case cochée dans Notion." : "Case décochée dans Notion.", () => annulerModif(src, entree, r));
-  } catch (e) {
-    EN_VOL.delete(id); b.coche = avant;
-    if (conflit(e)) { relire(src, entree, e); return; }
-    toast(e.message, "err"); redessiner(src);
-  }
-}
-
-/** Boutons visibles même clavier ouvert (téléphone) : la fiche défile juste ce qu'il faut. */
-function voirBoutons() {
-  const b = document.querySelector("[data-eform] .ped-b");
-  if (!b) return;
-  const vv = window.visualViewport, bas = vv ? vv.offsetTop + vv.height : window.innerHeight;
-  const r = b.getBoundingClientRect();
-  if (r.bottom > bas - 8 || r.top < 0) b.scrollIntoView({ block: "nearest" });
-  const r2 = b.getBoundingClientRect();
-  if (r2.bottom > bas - 8) { let el = b.parentElement; while (el && el.scrollHeight <= el.clientHeight) el = el.parentElement; if (el) el.scrollTop += r2.bottom - bas + 12; }
-}
-window.visualViewport?.addEventListener("resize", () => { if (EDIT) voirBoutons(); });
-
-function focusEditeur(forcer = false) {
-  const ta = document.querySelector("textarea[data-etxt]");
-  if (!ta) return;
-  ajusterAuto(ta); // hauteur qui suit le texte, plafond commun du cockpit (hauteur.js)
-  const a = document.activeElement;
-  if (a === ta) return;
-  if (!forcer && a && a !== document.body && a.isConnected && !a.closest?.("[data-ebloc], [data-eajout], .pgbody")) return;
-  if (ta.disabled) return;
-  ta.focus({ preventScroll: true });
-  const n = EDIT?.sel ?? ta.value.length;
-  try { ta.setSelectionRange(n, n); } catch { /* */ }
-  voirBoutons();
-}
-
-/** Ouverture d'une bascule ou d'une sous-page : lecture à la demande, puis redessin par la vue. */
+/** Bouton Éditer, zone Markdown, bascules et sous-pages lues à la demande ; redessin par la vue. */
 export function bindContenu(root, redessiner, src = "journal", { relire } = {}) {
   VUES[src] = { redessiner, relire: relire || (() => redessiner()) };
   const dansSrc = (el) => { const box = el?.closest?.("[data-pgedit]"); return box && (box.dataset.pgsrc || "journal") === src ? box : null; };
@@ -341,34 +317,28 @@ export function bindContenu(root, redessiner, src = "journal", { relire } = {}) 
     const t = e.target;
     const box = dansSrc(t);
     if (!box) return;
-    const entree = box.dataset.pgentree;
-    if (t.closest("[data-esave]")) { e.preventDefault(); enregistrer(); return; }
-    if (t.closest("[data-eannul]")) { e.preventDefault(); if (!EDIT?.busy) fermerEditeur(); return; }
-    const cc = t.closest("[data-ecoche]");
-    if (cc) { e.preventDefault(); cocher(src, entree, cc.dataset.ecoche); return; }
-    const aj = t.closest("[data-eajout]");
-    if (aj) { e.preventDefault(); ouvrirAjout(src, entree, aj.dataset.eajout); return; }
-    const bl = t.closest("[data-ebloc]");
-    if (!bl || t.closest("a, button, textarea, input, summary")) return;
-    if (String(window.getSelection?.() || "").trim()) return; // texte sélectionné pour être copié : pas d'édition
-    ouvrir(src, entree, bl.dataset.ebloc);
+    if (t.closest("[data-pmdouvrir]")) { e.preventDefault(); ouvrirMd(src, box.dataset.pgentree); return; }
+    if (t.closest("[data-pmdsave]")) { e.preventDefault(); enregistrerMd(); return; }
+    if (t.closest("[data-pmdfermer]")) { e.preventDefault(); fermerMd(); return; }
+    if (t.closest("[data-pmdrepartir]")) { e.preventDefault(); repartirMd(); }
   });
   root.addEventListener("keydown", (e) => {
     const t = e.target;
-    if (!dansSrc(t)) return;
-    if (t.matches?.("textarea[data-etxt]")) {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (EDIT) EDIT.md = t.value; enregistrer(); }
-      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!EDIT?.busy) fermerEditeur(); }
-      return;
-    }
-    if ((e.key === "Enter" || e.key === " ") && t.matches?.("[data-ebloc]")) { e.preventDefault(); ouvrir(src, dansSrc(t).dataset.pgentree, t.dataset.ebloc); }
+    if (!t.matches?.("textarea[data-pmdtxt]") || !dansSrc(t) || !MD) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (MD.etat === "envoi") return;
+      if (sale() && !window.confirm("Fermer sans enregistrer tes changements ?")) return;
+      fermerMd();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); MD.md = t.value; enregistrerMd(); }
   });
   root.addEventListener("input", (e) => {
     const t = e.target;
-    if (!t.matches?.("textarea[data-etxt]") || !dansSrc(t) || !EDIT) return;
-    EDIT.md = t.value; EDIT.sel = t.selectionStart; // hauteur suivie par hauteur.js
+    if (!t.matches?.("textarea[data-pmdtxt]") || !dansSrc(t) || !MD || MD.etat !== "ouvert") return;
+    MD.md = t.value; MD.sel = t.selectionStart; MD.top = t.scrollTop; MD.bloque = false; // hauteur suivie par hauteur.js
   });
-  root.addEventListener("focusin", (e) => { if (e.target.matches?.("textarea[data-etxt]") && dansSrc(e.target)) setTimeout(voirBoutons, 250); });
+  root.addEventListener("scroll", (e) => { if (MD && e.target.matches?.("textarea[data-pmdtxt]")) { MD.top = e.target.scrollTop; MD.sel = e.target.selectionStart; } }, true);
+  root.addEventListener("focusout", (e) => { if (MD && e.target.matches?.("textarea[data-pmdtxt]")) MD.sel = e.target.selectionStart; });
   root.addEventListener("toggle", async (e) => {
     const d = e.target;
     if (!(d instanceof HTMLDetailsElement) || !d.dataset.bloc) return;
@@ -391,7 +361,7 @@ export function bindContenu(root, redessiner, src = "journal", { relire } = {}) 
 }
 
 /** Relecture forcée (bouton « Relire dans Notion ») : les blocs dépliés de l'entrée sont relus aussi. */
-export function oublierBlocs(entree) { for (const k of [...LUS.keys()]) if (k.startsWith(entree + ":")) LUS.delete(k); if (EDIT?.entree === entree && !EDIT.busy) EDIT = null; }
+export function oublierBlocs(entree) { for (const k of [...LUS.keys()]) if (k.startsWith(entree + ":")) LUS.delete(k); if (MD?.entree === entree && !sale() && MD.etat === "ouvert") MD = null; }
 
-/** Passage en cours de modification non enregistré (la vue peut prévenir avant de quitter l'onglet). */
+/** Texte en cours de modification non enregistré (la vue peut prévenir avant de quitter l'onglet). */
 export const editionEnCours = () => sale();

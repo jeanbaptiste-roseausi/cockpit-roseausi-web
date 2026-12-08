@@ -523,7 +523,7 @@ function compteRendu(o, e) {
   const lu = c?.lu_le ? new Date(c.lu_le).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", " h ") : null;
   const edit = !e.prepaNonTenue;
   const sous = c?.suivies?.length;
-  return `<p class="small muted dtl-h">${edit && !sous ? "Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion." : e.prepaNonTenue ? "La préparation se modifie dans la Synthèse, le reste dans Notion." : "Corps lu dans une sous-page, il se modifie dans Notion."} <a href="${esc(e.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a></p>
+  return `<p class="small muted dtl-h">${edit && !sous ? "Corps de la page Notion de l'échange. « Éditer » ouvre le texte en Markdown." : e.prepaNonTenue ? "La préparation se modifie dans la Synthèse, le reste dans Notion." : "Corps lu dans une sous-page, il se modifie dans Notion."} <a href="${esc(e.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a></p>
     ${contenuHTML(o.contenu, { entree: o.id, url: e.url, erreur: o.cErr, edit })}
     <p class="small muted" style="margin-top:14px">${c ? `Lu dans Notion à ${esc(lu)}${sous ? `, dans ${c.suivies.length > 1 ? "les sous-pages" : "la sous-page"} ${c.suivies.map((x) => `« ${esc(x.titre)} »`).join(", ")}` : ""}. ` : ""}
       <button class="lnk" data-jact="relire">Relire dans Notion</button> · <a href="${esc(e.url)}" target="_blank" rel="noopener">Ouvrir la page</a></p>`;

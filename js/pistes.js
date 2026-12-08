@@ -425,7 +425,7 @@ async function loadDetail(o, frais = false) {
 function detailSec(o, p) {
   if (o.detail === undefined) { o.detail = null; setTimeout(() => { if (S.open === o) loadDetail(o); }, 0); }
   const url = p.url || `https://www.notion.so/${String(o.id).replace(/-/g, "")}`;
-  return `<p class="small muted dtl-h">Corps de la page Notion de la piste. Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-piact="detail-frais">${ic("refresh", "ic-sm")}Relire</button></p>
+  return `<p class="small muted dtl-h">Corps de la page Notion de la piste. « Éditer » ouvre le texte en Markdown. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-piact="detail-frais">${ic("refresh", "ic-sm")}Relire</button></p>
     ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette piste.", src: "pistes", edit: true })}`;
 }
 

@@ -473,7 +473,7 @@ async function loadMemoire(o, frais = false) {
 }
 function memoireSec(o) {
   const c = o.contact;
-  return `<p class="small muted dtl-h" style="margin:0 0 8px">Corps de la page Notion du contact : ce qu'on y a noté et ce que les agents y écrivent. Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion. ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> ` : ""}<button class="lnk" data-cpact="memoire-frais">Relire dans Notion</button></p>
+  return `<p class="small muted dtl-h" style="margin:0 0 8px">Corps de la page Notion du contact : ce qu'on y a noté et ce que les agents y écrivent. « Éditer » ouvre le texte en Markdown. ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> ` : ""}<button class="lnk" data-cpact="memoire-frais">Relire dans Notion</button></p>
     ${contenuHTML(o.memoire || null, { entree: o.id, url: c.url, erreur: o.memoire === false ? (o.memErr || "Notion n'a pas répondu.") : null, vide: "Rien dans la page Notion de ce contact.", src: "contacts", edit: true })}`;
 }
 

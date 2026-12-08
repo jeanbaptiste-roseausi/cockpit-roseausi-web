@@ -159,9 +159,9 @@ export const pistesApi = {
 
 // Onglet Détail modifiable au clic (08/12/2026) : mêmes routes dans les fonctions todo, contacts, pistes et journal.
 export const detailApi = {
-  modifier: (fn, id, bloc, body) => call(fn, `/${id}/detail/bloc/${bloc}`, { method: "PATCH", body }),
-  ligne: (fn, id, body) => call(fn, `/${id}/detail/ligne`, { method: "POST", body }),
-  annuler: (fn, id, body) => call(fn, `/${id}/detail/annuler`, { method: "POST", body }),
+  // Onglet Détail en Markdown (08/12/2026) : lecture, enregistrement { avant, md } (Annuler : le même en sens inverse).
+  markdown: (fn, id) => call(fn, `/${id}/detail/markdown`),
+  enregistrer: (fn, id, body) => call(fn, `/${id}/detail/markdown`, { method: "POST", body }),
 };
 
 export const reseauApi = {

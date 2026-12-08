@@ -1003,27 +1003,28 @@ body.agp-ancre .app { padding-right: calc(var(--agp-w) + 32px); }
   .pgbody .pgtbl.stack td[data-l]::before { content: attr(data-l); display: block; font-size: 11.5px; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .02em; }
 }
 
-/* Onglet Détail modifiable au clic (08/12/2026, contenu.js) : passage cliquable, zone qui suit le texte, ajout de ligne. */
-.pgbody .ped-ok { cursor: text; border-radius: 4px; transition: background .12s, box-shadow .12s; }
-.pgbody .ped-ok:hover, .pgbody .ped-ok:focus-visible { background: var(--teal-25); outline: none; box-shadow: 0 0 0 3px var(--teal-25), 0 0 0 4px var(--line); }
-.pgbody li > span.ped-ok { display: inline-block; max-width: 100%; }
-.pgbody ul.todo li > .ped-li, .pgbody li > .ped-li { flex: 1; min-width: 0; }
-.pgbody .ped { margin: 6px 0; min-width: 0; }
-.pgbody .ped-x { display: block; width: 100%; box-sizing: border-box; min-height: 40px; resize: none; font: inherit; line-height: 1.5;
-  padding: 7px 9px; border: 1.5px solid var(--teal); border-radius: 8px; background: var(--surface); color: var(--ink); }
-.pgbody .ped-titre .ped-x { font-weight: 700; color: var(--teal-strong); }
-.pgbody .ped-b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.pgbody .ped-h { flex: 1 1 200px; min-width: 0; }
-.pgbody .ped-add { margin: 2px 0 10px; }
-.pgbody .ped-plus { font-size: 12.5px; color: var(--ink-muted); text-decoration: none; padding: 4px 0; min-height: 28px; }
-.pgbody .ped-plus:hover, .pgbody .ped-plus:focus-visible { color: var(--teal-strong); text-decoration: underline; }
-.pgbody button.tdbox { padding: 0; cursor: pointer; background: var(--surface); }
-.pgbody button.tdbox.on { background: var(--teal); }
-.pgbody button.tdbox:disabled { opacity: .6; cursor: wait; }
+/* Onglet Détail en Markdown (08/12/2026, contenu.js) : bouton Éditer en haut, zone de texte, barre d'enregistrement
+   collée en haut de la fiche pendant le défilement (visible clavier ouvert sur téléphone). */
+.pgbody .pmd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.pgbody .pmd-bar .btn .ic { margin-right: 4px; }
+.pgbody .pmd { min-width: 0; }
+.pgbody .pmd-tete { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 6px 0; margin: 0 0 6px; border-bottom: 1px solid var(--line); box-shadow: -6px 0 0 var(--surface), 6px 0 0 var(--surface); }
+.pgbody .pmd-h { flex: 1 1 200px; min-width: 0; }
+.pgbody .pmd-x { display: block; width: 100%; box-sizing: border-box; min-height: 180px; resize: vertical; line-height: 1.5;
+  font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2;
+  padding: 9px 10px; border: 1.5px solid var(--teal); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.pgbody .pmd-x[readonly] { opacity: .7; }
+.pgbody .pmd-msg { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--alert); background: var(--alert-50); color: var(--ink); }
+.pgbody .pmd-msg p { margin: 0 0 6px; }
+.pgbody .pmd-msg p:last-child { margin: 0; }
+.pgbody .pmd-aide { margin: 8px 0 0; }
+.pgbody .pmd-aide summary { cursor: pointer; font-size: 12.5px; color: var(--ink-muted); min-height: 28px; display: flex; align-items: center; }
+.pgbody .pmd-aide ul { margin: 4px 0 0; padding-left: 18px; }
+.pgbody .pmd-aide li { margin: 2px 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
-  .pgbody .ped-h { display: none; }
-  .pgbody .ped-b .btn { min-height: 40px; }
-  .pgbody button.tdbox { width: 22px; height: 22px; margin-top: 0; }
+  .pgbody .pmd-h { display: none; }
+  .pgbody .pmd-bar .btn { min-height: 40px; }
+  .pgbody .pmd-x { font-size: 16px; } /* pas de zoom automatique de Safari iOS */
 }
 
 /* ---- Fiche contact alignée sur l'artefact (26/11/2026) : frise du parcours, mises en lien ---- */
