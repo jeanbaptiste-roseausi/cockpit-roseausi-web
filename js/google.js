@@ -9,7 +9,7 @@ import { monterCartePlafond } from "./plafond.js";
 import { monterCarteMenu } from "./menu.js";
 import { monterCarteAutomates } from "./sante.js";
 import { boutonRdv } from "./preparation.js";
-import { estFilGmail, ouvrirFicheMail, retablir as retablirMail } from "./mail.js";
+import { archiverMail, estFilGmail, ouvrirFicheMail, retablir as retablirMail } from "./mail.js";
 
 // ---------------- Petit magasin des lectures Google (une entrée par bloc) ----------------
 
@@ -25,13 +25,58 @@ export function gread(key, loader, rerender, { frais = false, maxAgeMs = 90_000 
   e.rerender = rerender;
   if (!e.loading && (frais || !e.at || Date.now() - e.at > maxAgeMs)) {
     e.loading = true;
+    const debut = Date.now();
     // « Non relié » (relie: false) arrive en réponse normale : rangé comme un état du bloc, sans données.
-    loader(frais).then((d) => { if (d?.relie === false) { e.data = null; e.error = d; } else { e.data = d; e.error = null; } }).catch((err) => { e.error = err; })
+    loader(frais).then((d) => { if (d?.relie === false) { e.data = null; e.error = d; } else { e.data = key === "a-traiter" ? appliquerArchives(d, debut) : d; e.error = null; } }).catch((err) => { e.error = err; })
       .finally(() => { e.loading = false; e.at = Date.now(); e.rerender?.(); });
   }
   return e;
 }
 export const gforget = () => store.clear();
+// ---------------- Mails archivés depuis le cockpit (08/12/2026) ----------------
+// Archiver sort le fil de « Mails sans réponse » tout de suite (Ma journée et À traiter lisent la même entrée
+// « a-traiter »), sans attendre la fonction. archives : fil → { t, fil, rang }, t étant l'heure où la fonction a
+// confirmé (Infinity en attendant). Une lecture partie avant cette heure peut encore contenir le fil : il en est
+// retiré. Une lecture partie après le connaît et n'est plus filtrée. L'entrée reste pour Annuler (fil et rang gardés).
+const archives = new Map();
+
+function appliquerArchives(d, debut = 0) {
+  if (!d?.fils || !archives.size) return d;
+  let fils = d.fils, ignores = d.ignores || [], n = 0;
+  for (const [id, a] of archives) {
+    if (a.t <= debut) continue;
+    const k = fils.findIndex((f) => f.id === id);
+    if (k < 0) continue;
+    const f = fils[k];
+    fils = fils.filter((x) => x.id !== id);
+    if (!ignores.some((x) => x.id === id)) { ignores = [{ ...f, ignoreLe: a.le }, ...ignores]; n++; }
+  }
+  if (fils === d.fils) return d;
+  return { ...d, fils, ignores, ecartes: { ...d.ecartes, ignores: (d.ecartes?.ignores ?? 0) + n } };
+}
+
+/** Sort le fil de la liste tout de suite (avant la réponse de la fonction). Rend false s'il n'y était pas. */
+export function masquerFil(id) {
+  const e = store.get("a-traiter");
+  const rang = e?.data?.fils?.findIndex((f) => f.id === id) ?? -1;
+  archives.set(id, { t: Infinity, le: new Date().toISOString(), fil: rang >= 0 ? e.data.fils[rang] : null, rang });
+  if (e?.data) e.data = appliquerArchives(e.data);
+  return rang >= 0;
+}
+/** La fonction a gardé l'archivage : les lectures parties après cette heure n'ont plus besoin du filtre. */
+export function confirmerArchive(id) { const a = archives.get(id); if (a) a.t = Date.now(); }
+/** Échec ou Annuler : le fil revient à sa place dans la liste, sans attendre la relecture. */
+export function remettreFil(id) {
+  const a = archives.get(id);
+  archives.delete(id);
+  const e = store.get("a-traiter");
+  if (!e?.data?.fils || !a?.fil || e.data.fils.some((f) => f.id === id)) return;
+  const fils = [...e.data.fils];
+  fils.splice(Math.min(Math.max(a.rang, 0), fils.length), 0, a.fil);
+  const ignores = (e.data.ignores || []).filter((f) => f.id !== id);
+  e.data = { ...e.data, fils, ignores, ecartes: { ...e.data.ecartes, ignores: ignores.length } };
+}
+
 /** Bloc à relire : la prochaine lecture redemande à la fonction, et le bloc affiché est redessiné tout de suite. */
 export function gperime(key) { const e = store.get(key); if (e) { e.at = 0; e.rerender?.(); } }
 
@@ -90,15 +135,16 @@ export function rdvRow(r) {
 /**
  * Fil Gmail : objet, expéditeur, extrait, contacts. Un clic sur la ligne ouvre la fiche mail dans le cockpit
  * (#/<vue>/<fil>, 07/12/2026) ; le bouton Gmail reste. `vue` : écran de départ de la fiche (journee, a-traiter).
+ * `archiver` (08/12/2026) : bouton Archiver à côté de Gmail, sur les cartes de « Mails sans réponse » seulement.
  */
-export function filRow(f, { attente = false, vue = "a-traiter", ignore = false } = {}) {
+export function filRow(f, { attente = false, vue = "a-traiter", ignore = false, archiver = false } = {}) {
   const de = f.dernier.deMoi ? "Toi" : (f.dernier.de?.nom || f.dernier.de?.email || "");
   const href = `#/${vue}/${esc(f.id)}`;
   return `<div class="row gfil" data-fil="${esc(f.id)}"><span class="ifmt sm gm">${ic("mail", "ic-sm")}</span><div class="rm"><div class="rt"><a class="lnk ttl" href="${href}" title="Lire le mail dans le cockpit">${esc(f.sujet)}</a></div>
     <div class="rs">${esc(de)} · ${esc(fd(f.dernier.le.slice(0, 10)))} à ${esc(hm(f.dernier.le))}${f.nbMessages > 1 ? ` · ${f.nbMessages} messages` : ""}</div>
     ${f.extrait ? `<div class="rs clamp2 muted">${esc(f.extrait)}</div>` : ""}
-    <div class="chips" style="margin-top:6px">${f.contacts.map((c) => ficheChip(c)).join("")}${!f.contacts.length ? `<span class="chip dash">Aucun contact du miroir</span>` : ""}${attente && f.joursOuvres != null ? `<span class="chip st-attente">${f.joursOuvres} jours ouvrés sans réponse</span>` : ""}${f.tache ? `<a class="chip" href="#/todo/${esc(f.tache.id)}" title="Tâche ouverte pour ce mail">${ic("todo", "ic-sm")}${esc(f.tache.nom)}</a>` : ""}${ignore && f.ignoreLe ? `<span class="chip dash">Ignoré le ${esc(fd(f.ignoreLe.slice(0, 10)))}</span>` : ""}</div></div>
-    <div class="rr">${ignore ? `<button class="btn sm" type="button" data-gretablir="${esc(f.id)}">${ic("reset", "ic-sm")}Rétablir</button>` : ""}<a class="btn sm" href="${esc(f.lien)}" target="_blank" rel="noopener" title="Ouvrir dans Gmail">${ic("ext", "ic-sm")}Gmail</a></div></div>`;
+    <div class="chips" style="margin-top:6px">${f.contacts.map((c) => ficheChip(c)).join("")}${!f.contacts.length ? `<span class="chip dash">Aucun contact du miroir</span>` : ""}${attente && f.joursOuvres != null ? `<span class="chip st-attente">${f.joursOuvres} jours ouvrés sans réponse</span>` : ""}${f.tache ? `<a class="chip" href="#/todo/${esc(f.tache.id)}" title="Tâche ouverte pour ce mail">${ic("todo", "ic-sm")}${esc(f.tache.nom)}</a>` : ""}${ignore && f.ignoreLe ? `<span class="chip dash">Archivé le ${esc(fd(f.ignoreLe.slice(0, 10)))}</span>` : ""}</div></div>
+    <div class="rr">${ignore ? `<button class="btn sm" type="button" data-gretablir="${esc(f.id)}">${ic("reset", "ic-sm")}Rétablir</button>` : archiver ? `<button class="btn sm" type="button" data-garchiver="${esc(f.id)}" title="Sortir ce mail de la liste. Rien ne change dans Gmail.">${ic("archive", "ic-sm")}Archiver</button>` : ""}<a class="btn sm" href="${esc(f.lien)}" target="_blank" rel="noopener" title="Ouvrir dans Gmail">${ic("ext", "ic-sm")}Gmail</a></div></div>`;
 }
 
 // ---------------- Réglages ----------------
@@ -231,11 +277,11 @@ function renderA() {
   const relire = rl ? rl.relire : [];
   const rattacher = rt ? rt.entrees.filter((e) => !e.projets.length && !e.pistes.length).slice(0, 20) : [];
   const n = (m.data ? m.data.fils.length : 0) + relire.length + (rt ? rt.entrees.filter((e) => !e.projets.length && !e.pistes.length).length : 0);
-  aHost.innerHTML = `<p class="small muted" style="margin:0 0 12px">${n} élément${n > 1 ? "s" : ""} à traiter. Chaque bloc dit sa source. Une ligne traitée sort de la file à la lecture suivante. C'est le cas d'un mail répondu, ignoré ou devenu tâche, d'une tâche relue ou d'une entrée rattachée. Un clic sur un mail l'ouvre dans le cockpit.</p>
+  aHost.innerHTML = `<p class="small muted" style="margin:0 0 12px">${n} élément${n > 1 ? "s" : ""} à traiter. Chaque bloc dit sa source. Une ligne traitée sort de la file à la lecture suivante. C'est le cas d'un mail répondu, archivé ou devenu tâche, d'une tâche relue ou d'une entrée rattachée. Un clic sur un mail l'ouvre dans le cockpit.</p>
     <section class="card"><div class="card-h"><h2>Mails sans réponse</h2>${m.data ? `<span class="count">${fils.length}</span>` : ""}
       ${m.data ? `<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-afc ${A.f.contacts ? "checked" : ""}>Contacts seulement</label>` : ""}</div>
       ${st ?? `<p class="small muted" style="margin-bottom:6px">${esc(m.data.regle)} ${gsrc(m.data)}${m.loading ? ", mise à jour…" : ""}</p>
-        <div class="list">${fils.map((f) => filRow(f, { attente: true, vue: "a-traiter" })).join("") || `<p class="empty">Aucun mail en attente de réponse depuis deux jours ouvrés.</p>`}</div>
+        <div class="list">${fils.map((f) => filRow(f, { attente: true, vue: "a-traiter", archiver: true })).join("") || `<p class="empty">Aucun mail en attente de réponse depuis deux jours ouvrés.</p>`}</div>
         ${avecTacheHTML(m.data)}${ignoresHTML(m.data)}
         <p class="small muted" style="margin-top:6px">${ecartesTexte(m.data)}</p>`}</section>
     <div class="grid2" style="margin-top:14px">
@@ -250,14 +296,14 @@ function renderA() {
 
 const pl = (n, un, plusieurs = un + "s") => `${n} ${n > 1 ? plusieurs : un}`;
 
-/** Ligne des fils écartés : envois automatiques, invitations, répondus, ignorés, avec tâche, trop récents (non nuls). */
+/** Ligne des fils écartés : envois automatiques, invitations, répondus, archivés, avec tâche, trop récents (non nuls). */
 export function ecartesTexte(d) {
   const e = d.ecartes;
   const parts = [
     [e.automatiques, "envoi automatique", "envois automatiques"],
     [e.invitations ?? 0, "invitation d'agenda", "invitations d'agenda"],
     [e.repondus, "fil où tu as répondu", "fils où tu as répondu"],
-    [e.ignores ?? 0, "mail ignoré", "mails ignorés"],
+    [e.ignores ?? 0, "mail archivé", "mails archivés"],
     [e.avecTache ?? 0, "fil avec une tâche ouverte", "fils avec une tâche ouverte"],
     [e.recents, "trop récent", "trop récents"],
   ].filter(([n]) => n > 0).map(([n, un, plusieurs]) => pl(n, un, plusieurs));
@@ -275,11 +321,11 @@ function avecTacheHTML(d) {
 function ignoresHTML(d) {
   const l = d.ignores || [];
   if (!l.length) return "";
-  return `<div class="gign" style="margin-top:8px"><button class="lnk" type="button" data-gvoir-ign aria-expanded="${A.voirIgnores}">${A.voirIgnores ? "Masquer les mails ignorés" : `Voir les ${pl(l.length, "mail ignoré", "mails ignorés")}`}</button>
-    ${A.voirIgnores ? `<p class="small muted" style="margin:6px 0">Un mail ignoré revient dans la liste s'il reçoit un nouveau message. Rétablir le remet tout de suite.</p><div class="list">${l.map((f) => filRow(f, { vue: "a-traiter", ignore: true })).join("")}</div>` : ""}</div>`;
+  return `<div class="gign" style="margin-top:8px"><button class="lnk" type="button" data-gvoir-ign aria-expanded="${A.voirIgnores}">${A.voirIgnores ? "Masquer les mails archivés" : `Voir ${l.length > 1 ? "les" : "le"} ${pl(l.length, "mail archivé", "mails archivés")}`}</button>
+    ${A.voirIgnores ? `<p class="small muted" style="margin:6px 0">Un mail archivé revient dans la liste s'il reçoit un nouveau message. Rétablir le remet tout de suite.</p><div class="list">${l.map((f) => filRow(f, { vue: "a-traiter", ignore: true })).join("")}</div>` : ""}</div>`;
 }
 
-// Geste sur une fiche mail (Ignorer, Annuler, tâche) : la liste est relue.
+// Geste sur un mail (Archiver, Annuler, tâche), depuis la fiche ou une carte : la liste est redessinée.
 window.addEventListener("cockpit:mails", () => { if (aHost?.isConnected) renderA(); });
 
 // ---------------- Événements ----------------
@@ -290,6 +336,9 @@ export function bindGoogleEvents(root) {
     if (a === "relier") relier();
     if (a === "delier") delier();
     if (e.target.closest("[data-gvoir-ign]")) { A.voirIgnores = !A.voirIgnores; renderA(); }
+    // Archiver depuis une carte de « Mails sans réponse » (À traiter et Ma journée, 08/12/2026) : la fiche ne s'ouvre pas.
+    const ar = e.target.closest("[data-garchiver]");
+    if (ar) { e.preventDefault(); e.stopPropagation(); ar.disabled = true; archiverMail(ar.dataset.garchiver); return; }
     const rt = e.target.closest("[data-gretablir]")?.dataset.gretablir;
     if (rt) { e.target.closest("[data-gretablir]").disabled = true; retablirMail(rt); }
     if (e.target.closest("[data-gretry]")) { for (const [, v] of store) if (v.error || v.data?.nonLus?.length) { v.at = 0; v.rerender?.(); } }

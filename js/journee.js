@@ -252,7 +252,7 @@ function renderJ() {
           <details class="more"><summary>Règle des liens</summary><p class="small muted">${esc(ag.data.regle)}</p></details>`}</section>
       <section class="card daycard gcard" aria-label="Mails sans réponse"><div class="card-h"><h2>Mails sans réponse</h2>${ml.data ? `<span class="count">${ml.data.fils.length}</span>` : ""}<a class="lnk" href="#/a-traiter">À traiter</a></div>
         ${mlSt ?? `<p class="small muted" style="margin-bottom:4px">Depuis deux jours ouvrés. ${gsrc(ml.data)}</p>
-          <div class="list">${ml.data.fils.slice(0, 3).map((f) => filRow(f, { attente: true, vue: "journee" })).join("") || `<p class="empty">Aucun mail en attente.</p>`}</div>
+          <div class="list">${ml.data.fils.slice(0, 3).map((f) => filRow(f, { attente: true, vue: "journee", archiver: true })).join("") || `<p class="empty">Aucun mail en attente.</p>`}</div>
           ${ml.data.fils.length > 3 ? `<a class="lnk" href="#/a-traiter">Voir les ${ml.data.fils.length - 3} autres</a>` : ""}`}</section>`;
   const todoMain = `<section class="card"><div class="card-h"><h2>Tes priorités</h2><span class="count">${d.priorites.length}</span></div>
         <p class="small muted" style="margin-bottom:4px">${esc(d.regles.priorites)}</p>
@@ -473,5 +473,5 @@ export function bindJourneeEvents(root) {
 
 export { today };
 
-// Geste sur une fiche mail (Ignorer, Annuler, tâche) : la carte « Mails sans réponse » est relue.
+// Geste sur un mail (Archiver, Annuler, tâche), depuis la fiche ou une carte : la carte « Mails sans réponse » est redessinée.
 window.addEventListener("cockpit:mails", () => { if (jHost?.isConnected) renderJ(); });

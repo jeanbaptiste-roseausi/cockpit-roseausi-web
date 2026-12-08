@@ -5,10 +5,10 @@
 // La fiche montre l'objet, les participants avec leurs fiches contact, et les messages du plus ancien au plus récent,
 // texte entier sans les citations ni la signature. Le texte est lu à la demande dans Gmail (fonction google) et n'est
 // jamais gardé dans le cockpit. Gestes : Préparer la réponse (fil Agent, brouillon ouvert dans l'éditeur des mails,
-// rien ne part sans Envoyer), Ignorer avec Annuler, En faire une tâche (TO DO), Gmail.
+// rien ne part sans Envoyer), Archiver avec Annuler (08/12/2026, ex-Ignorer), En faire une tâche (TO DO), Gmail.
 import { googleApi, todoApi } from "./api.js";
 import { $, esc, ic, fd, toast, toastUndo, setDrawerOwner, ownsDrawer, ficheTop, renderSide } from "./ui.js";
-import { ficheChip, gperime } from "./google.js";
+import { confirmerArchive, ficheChip, gperime, masquerFil, remettreFil } from "./google.js";
 import { preparerReponse } from "./agent.js";
 
 /** Identifiant d'un fil Gmail (pas un UUID de fiche Notion). */
@@ -78,9 +78,9 @@ function render() {
     : `<button class="btn sm" type="button" data-mact="tache" ${b("tache") ? "disabled" : ""}>${ic("todo", "ic-sm")}${b("tache") ? "Création…" : "En faire une tâche"}</button>`;
   const ignore = d.ignore
     ? `<button class="btn sm" type="button" data-mact="retablir" ${b("ignorer") ? "disabled" : ""}>${ic("reset", "ic-sm")}Rétablir</button>`
-    : `<button class="btn sm" type="button" data-mact="ignorer" ${b("ignorer") ? "disabled" : ""}>${ic("close", "ic-sm")}${b("ignorer") ? "…" : "Ignorer"}</button>`;
+    : `<button class="btn sm" type="button" data-mact="ignorer" ${b("ignorer") ? "disabled" : ""}>${ic("archive", "ic-sm")}${b("ignorer") ? "…" : "Archiver"}</button>`;
   const etats = [
-    d.ignore ? `<div class="banner info">${ic("info", "ic-sm")}<span>Ignoré le ${esc(quand(d.ignore.le))}. Ce mail est hors de la liste. Il y revient s'il reçoit un nouveau message.</span></div>` : "",
+    d.ignore ? `<div class="banner info">${ic("info", "ic-sm")}<span>Archivé le ${esc(quand(d.ignore.le))}. Ce mail est hors de la liste. Il y revient s'il reçoit un nouveau message.</span></div>` : "",
     d.tache ? `<div class="banner info">${ic("todo", "ic-sm")}<span>Tâche ouverte <a class="lnk" href="#/todo/${esc(d.tache.id)}">${esc(d.tache.nom)}</a>${d.tache.echeance ? `, échéance ${esc(fd(String(d.tache.echeance).slice(0, 10)))}` : ""}. Le mail ne compte plus parmi les mails sans réponse.</span></div>` : "",
     d.reponduLe ? `<div class="banner info">${ic("check", "ic-sm")}<span>Réponse envoyée depuis le cockpit le ${esc(quand(d.reponduLe))}.</span></div>` : "",
     d.invitation ? `<div class="banner info">${ic("info", "ic-sm")}<span>Invitation d'agenda. Elle ne compte pas parmi les mails sans réponse, on y répond dans l'agenda.</span></div>` : "",
@@ -103,25 +103,41 @@ function render() {
 
 const avertir = () => { gperime("a-traiter"); window.dispatchEvent(new CustomEvent("cockpit:mails")); };
 
-async function ignorer() {
-  const id = M.id;
-  M.busy.add("ignorer"); render();
+/**
+ * Archiver un fil (08/12/2026, ex-Ignorer), depuis la fiche ou une carte de « Mails sans réponse » (Ma journée, À
+ * traiter). Le fil sort de la liste tout de suite, puis la fonction google le garde (POST /google/fils/<id>/ignorer,
+ * table google.fils_ignores). Il revient s'il reçoit un nouveau message. Rien ne change dans Gmail. En cas d'échec,
+ * il revient dans la liste avec un message.
+ */
+export async function archiverMail(id) {
+  const ouvert = M.id === id;
+  if (ouvert) { M.busy.add("ignorer"); render(); }
+  masquerFil(id);
+  window.dispatchEvent(new CustomEvent("cockpit:mails"));
   try {
     await googleApi.ignorer(id);
+    confirmerArchive(id);
     if (M.id === id && M.data) M.data = { ...M.data, ignore: { le: new Date().toISOString() } };
     avertir();
-    toastUndo("Mail ignoré. Il revient s'il reçoit un nouveau message.", () => retablir(id, true), 8000);
-  } catch (e) { toast(e.message, "err"); }
-  M.busy.delete("ignorer"); render();
+    toastUndo("Mail archivé. Il revient s'il reçoit un nouveau message.", () => retablir(id, true), 8000);
+  } catch (e) {
+    remettreFil(id);
+    avertir();
+    toast(`Le mail n'a pas pu être archivé. ${e.message}`, "err");
+  }
+  if (ouvert) { M.busy.delete("ignorer"); render(); }
 }
 
 export async function retablir(id, annuler = false) {
+  // Le fil revient tout de suite à sa place dans la liste (Annuler juste après Archiver), la relecture confirme.
+  remettreFil(id);
+  window.dispatchEvent(new CustomEvent("cockpit:mails"));
   try {
     await googleApi.retablir(id);
     if (M.id === id && M.data) { M.data = { ...M.data, ignore: null }; render(); }
     avertir();
     toast(annuler ? "Annulé, le mail est de retour dans la liste." : "Mail rétabli dans la liste.");
-  } catch (e) { toast(e.message, "err"); }
+  } catch (e) { avertir(); toast(e.message, "err"); }
 }
 
 async function faireTache() {
@@ -155,7 +171,7 @@ export function bindMailEvents(root) {
   root.addEventListener("click", (e) => {
     const a = e.target.closest("[data-mact]")?.dataset.mact;
     if (!a || !ownsDrawer("mail")) return;
-    if (a === "ignorer") ignorer();
+    if (a === "ignorer") archiverMail(M.id);
     else if (a === "retablir") retablir(M.id);
     else if (a === "tache") faireTache();
     else if (a === "preparer") preparer();

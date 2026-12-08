@@ -1438,6 +1438,12 @@ body.prep-on { overflow: hidden; }
 .mmsg-t { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font-size: 15px; line-height: 1.55; }
 .mail-pers .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .gfil .rr { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* Archiver et Gmail (08/12/2026) : sur téléphone, les deux boutons passent sous le texte, alignés sur lui, et le
+   texte garde toute la largeur. */
+@media (max-width: 600px) {
+  .gfil { flex-wrap: wrap; }
+  .gfil .rr { flex-direction: row; align-items: center; justify-content: flex-start; max-width: none; flex: 1 0 100%; padding-left: 44px; }
+}
 @media (max-width: 900px) {
   .mail-dh .dact .btn { flex: 1 1 auto; justify-content: center; }
   .mmsg { padding: 10px 12px; }
