@@ -226,6 +226,8 @@ export const activitesApi = {
   create: (body) => call("activites", "", { method: "POST", body }),
   patch: (id, body) => call("activites", `/${id}`, { method: "PATCH", body }),
   verifier: (force = false) => call("activites", "/verifier-retours", { method: "POST", body: { force } }),
+  /** Lot B (08/12/2026) : tâches TO DO Relance ouvertes converties en activités. mode : "essai" (rien n'est écrit) ou "reel". */
+  convertir: (mode) => call("activites", "/convertir-relances", { method: "POST", body: { mode } }),
 };
 
 /** Index léger des projets (id, nom, état), partagé par les vues, chargé une fois. */

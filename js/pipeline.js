@@ -8,6 +8,7 @@
 import { esc, ic, nrm, fd, toast, toastUndo, initials } from "./ui.js";
 import { reseauEtat, parcGo, formBox, pLab, pCol, optOf, P_ACT, isPers, isOrg, orgsOf, byOf, setParcours } from "./reseau.js";
 import { estSourcing, etapesPipe, aTrier, groupeSourcing } from "./sourcing.js";
+import { hrefProchaine, repereActivite } from "./activites.js";
 
 const lab = (v) => (v == null ? "" : String(v).replace(/^[^\p{L}\p{N}]+/u, "").trim());
 const today = () => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
@@ -207,10 +208,10 @@ function rowPersonne(l, etape, L) {
   // Relais : ce que la personne a apporté (lot 3).
   const apport = l.cle === "x:Relais" ? apportTxt(c, L) : to ? `a recommandé ${to} contact${to > 1 ? "s" : ""}` : "";
   const sub = [org ? org.nom : c.position, by.length ? "par " + by.map((b) => b.nom.trim()).join(", ") : "", apport].filter(Boolean).join(" · ");
-  const href = `#/contacts/${c.id}`, act = pa.tache ? `#/todo/${pa.tache.id}` : href;
+  const href = `#/contacts/${c.id}`, act = pa.tache ? hrefProchaine(pa.tache) : href; // activité ou tâche (lot B, 08/12/2026)
   return `<div class="prow pl-row" data-plrow="${href}" data-rzrow="${c.id}">
     <a class="pr-who pl-who" href="${href}"><span class="av" aria-hidden="true">${esc(initials(c.nom))}</span><span class="pl-wt"><span class="pr-n">${esc(c.nom.trim())}</span>${sub ? `<span class="pr-s">${esc(sub)}</span>` : ""}</span></a>
-    <a class="pr-act ${pa.texte ? "" : "vide"}" href="${act}">${etape ? pastille(etape[1], etape[0]) : ""}${pa.tache ? ic("todo", "ic-sm") : ""}<span>${pa.texte ? esc(pa.texte) : pa.connue ? "Prochaine action à définir" : "Prochaine action non calculée"}</span></a>
+    <a class="pr-act ${pa.texte ? "" : "vide"}" href="${act}">${etape ? pastille(etape[1], etape[0]) : ""}${pa.tache ? (pa.tache.activite ? repereActivite(pa.tache) : ic("todo", "ic-sm")) : ""}<span>${pa.texte ? esc(pa.texte) : pa.connue ? "Prochaine action à définir" : "Prochaine action non calculée"}</span></a>
     <span class="pr-dt ${dateCl(pa.ech)}">${dateTxt(pa.ech)}</span>
     ${parcGo(c)}</div>`;
 }
@@ -223,7 +224,7 @@ function rowPiste(ctx, l, etape, L) {
   const sub = [cs.slice(0, 2).join(", ") + (cs.length > 2 ? ` et ${cs.length - 2} autre${cs.length > 3 ? "s" : ""}` : ""), (p.tags || []).map(lab).join(", ")].filter(Boolean).join(" · ");
   const href = `#/pistes/${p.id}`, plan = S.lf.plan === p.id && !nx;
   const act = !p.prochaineCalculee ? `<span class="small muted">Prochaine action non calculée</span>`
-    : nx ? `<a href="#/todo/${esc(nx.id)}">${ic("todo", "ic-sm")} ${esc(nx.nom)}</a>`
+    : nx ? `<a href="${esc(hrefProchaine(nx))}">${nx.activite ? repereActivite(nx) : ic("todo", "ic-sm") + " "}${esc(nx.nom)}</a>`
     : `<span class="nx-none">Aucune action planifiée</span><button class="lnk" data-plplan="${p.id}" aria-expanded="${plan}">Planifier</button>`;
   return `<div class="prow pl-row" data-plrow="${href}" data-plpiste="${p.id}">
     <div class="pr-who pl-whob"><a class="pl-who" href="${href}"><span class="av pl-cible" aria-hidden="true">${ic("target", "ic-sm")}</span><span class="pl-wt"><span class="pr-n">${esc(p.nom)} ${ctx.stars(p.prio)}</span>${sub ? `<span class="pr-s">${esc(sub)}</span>` : ""}</span></a>${viaHTML(L.via(p))}</div>

@@ -16,7 +16,7 @@ import { estFilGmail, ouvrirFicheMail } from "./mail.js";
 import { boutonRdv, chargerPrepas, suivrePrepas } from "./preparation.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip, etatChip } from "./ui.js";
 import { forceeChip } from "./meteo.js";
-import { chargerListe as chargerActivites, groupeJournee, suivreActivites, verifierRetours } from "./activites.js";
+import { chargerListe as chargerActivites, groupeJournee, repereActivite, suivreActivites, verifierRetours } from "./activites.js";
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -155,6 +155,10 @@ function lignePanel(b, l, sec, { cochee = false, coche_le = null, commentaire_le
 }
 const laneDeSection = (sec) => /Brouillons/i.test(sec) ? "Prêt à envoyer" : /Relances/i.test(sec) ? "À relancer" : /arbitrer|décider/i.test(sec) ? "À décider" : "À préparer";
 
+// Lot B des activités (08/12/2026) : une tâche Relance convertie mène à son activité (lien et repère).
+const hrefTache = (t) => t?.activite ? `#/activites/${t.activite.id}` : `#/todo/${t?.id}`;
+const repereConvertie = (t) => t?.activite ? `<span class="dbadge" title="Tâche convertie en activité">${repereActivite({ activite: t.activite.type })}${t.activite.etat && t.activite.etat !== "À faire" ? ` ${esc(t.activite.etat)}` : t.activite.echeance ? ` ${esc(fd(t.activite.echeance))}` : ""}</span>` : "";
+
 function briefRow(b, it, k) {
   const a = it.tache, l = it.ligne;
   const title = a ? a.nom : titreLigne(l);
@@ -164,14 +168,14 @@ function briefRow(b, it, k) {
   const open = !a && J.ligne === l.id;
   const badges = (it.replan ? `<span class="dbadge replan">${ic("cal", "ic-sm")}Replanifiée au ${esc(jjmm(it.echeance))}</span>` : "")
     + (it.faite ? `<span class="dbadge ${a && a.etat === "Annulé" ? "annule" : ""}">${ic("check", "ic-sm")}${doneWord(it.couloir === "À décider" ? "décider" : "", a)}${!a && it.coche_le ? " le " + esc(hmShort(it.coche_le)) : ""}</span>` : "")
-    + (it.horsBrief ? `<span class="dbadge hors">Hors brief</span>` : "") + (it.tacheCreee ? `<span class="dbadge">Tâche créée depuis le brief</span>` : "");
-  const titre = a ? `<a class="lnk ttl" href="#/todo/${a.id}">${esc(title)}</a>` : `<button class="lnk ttl" data-blopen="${l.id}" aria-expanded="${open}">${esc(title)}</button>`;
+    + (it.horsBrief ? `<span class="dbadge hors">Hors brief</span>` : "") + (it.tacheCreee ? `<span class="dbadge">Tâche créée depuis le brief</span>` : "") + repereConvertie(a);
+  const titre = a ? `<a class="lnk ttl" href="${hrefTache(a)}">${esc(title)}</a>` : `<button class="lnk ttl" data-blopen="${l.id}" aria-expanded="${open}">${esc(title)}</button>`;
   return `<div class="row dayrow ${it.faite ? "done" : it.replan ? "replan" : ""} ${open ? "open" : ""}">
     <button class="chk ${it.faite ? "done" : ""}" data-bdk="${k}" ${busy ? "disabled" : ""} aria-label="${it.faite ? "Rouvrir" : "Marquer comme fait"} : ${esc(title)}">${it.faite ? ic("check", "ic-sm") : ""}</button>
     <div class="rm"><div class="rt">${badges}${titre}</div>${sub && sub !== title ? `<div class="rs">${esc(sub.length > 220 ? sub.slice(0, 217) + "…" : sub)}</div>` : ""}
       <div class="chips" style="margin-top:6px">${a ? prioChip(a) + pjChip(b, a.projets) + piChip(b, a.pistes) : ""}<span class="eff">${fmtMin(it.duree)}${it.estimee ? " estimées" : ""}</span>${a && !it.faite ? `<label class="chip echchip ${late ? "c-crit" : ""}" title="Changer l'échéance">${late ? "En retard, " : it.echeance === b.date ? "Aujourd'hui, " : ""}${it.echeance ? esc(fd(it.echeance)) : "Sans échéance"}<input type="date" data-jech="${a.id}" value="${esc(it.echeance || "")}" ${busy ? "disabled" : ""} aria-label="Changer l'échéance de ${esc(title)}"></label>` : it.echeance ? `<span class="chip">${esc(fd(it.echeance))}</span>` : ""}${linkedChips(it.autres || [])}</div>
       ${open ? lignePanel(b, l, it.sec, { cochee: it.faite, coche_le: it.coche_le, commentaire_le: it.commentaire_le }) : ""}</div>
-    <div class="rr"><div class="rr-x">${a && !it.faite ? croixAnnuler(a) : ""}${it.brouillon ? `<a class="btn sm ${it.couloir === "Prêt à envoyer" ? "pri" : ""}" href="${esc(it.brouillon)}" target="_blank" rel="noopener">Brouillon</a>` : a ? `<a class="btn sm" href="#/todo/${a.id}">Ouvrir</a>` : `<button class="btn sm" data-blopen="${l.id}">${open ? "Fermer" : "Ouvrir"}</button>`}</div></div></div>`;
+    <div class="rr"><div class="rr-x">${a && !it.faite ? croixAnnuler(a) : ""}${it.brouillon ? `<a class="btn sm ${it.couloir === "Prêt à envoyer" ? "pri" : ""}" href="${esc(it.brouillon)}" target="_blank" rel="noopener">Brouillon</a>` : a ? `<a class="btn sm" href="${hrefTache(a)}">Ouvrir</a>` : `<button class="btn sm" data-blopen="${l.id}">${open ? "Fermer" : "Ouvrir"}</button>`}</div></div></div>`;
 }
 
 function sideList(b, c) {
@@ -190,7 +194,7 @@ function sideList(b, c) {
       ? `<div class="dltt"><span class="ttl">${esc(t.nom)}</span></div><div class="chips dlchips"><span class="dbadge">${ic("todo", "ic-sm")}Tâche</span>${etatChip(t.etat, true)}${prioChip(t)}${ech}</div><div class="dlt dlsous">${segsHTML(l.r, b.fiches)}</div>`
       : `${r.faite ? `<span class="dbadge ${t && t.etat === "Annulé" ? "annule" : ""}">${ic("check", "ic-sm")}${word}${!t && r.coche_le ? " le " + esc(hmShort(r.coche_le)) : ""}</span>` : ""}<div class="dlt">${segsHTML(l.r, b.fiches)}</div>`;
     const x = r.tache && !r.faite ? croixAnnuler(r.tache) : "";
-    return `<div class="dli ${r.faite ? "done" : ""} ${avecTache ? "atache" : ""} ${c.cochable ? "ckable" : ""} ${x ? "hasx" : ""}">${ck}<div class="dlb-w">${r.tache ? `<a class="dlb" href="#/todo/${r.tache.id}">${body}</a>` : `<div class="dlb" data-blopen="${l.id}" tabindex="0" role="button" aria-expanded="${ouvre}">${body}</div>`}
+    return `<div class="dli ${r.faite ? "done" : ""} ${avecTache ? "atache" : ""} ${c.cochable ? "ckable" : ""} ${x ? "hasx" : ""}">${ck}<div class="dlb-w">${r.tache ? `<a class="dlb" href="${hrefTache(r.tache)}">${repereConvertie(r.tache)}${body}</a>` : `<div class="dlb" data-blopen="${l.id}" tabindex="0" role="button" aria-expanded="${ouvre}">${body}</div>`}
       ${ouvre ? lignePanel(b, l, c.titre, { cochee: r.faite, coche_le: r.coche_le, commentaire_le: r.commentaire_le }) : ""}</div>${x}</div>`;
   };
   const cnt = c.cochable ? (left ? `${left} restant${left > 1 ? "s" : ""} sur ${c.lignes.length}` : "Tout est traité") : c.lignes.length;
@@ -274,7 +278,7 @@ function renderJ() {
         ${j.retard ? blocRetard(j.retard.total - j.retard.faites, j.retard.resteMin, j.retard.blocs.map((l) => ({ titre: l.bloc, rows: [...l.taches.map((t) => dayRow(d, t)), ...l.faites.map((t) => dayRow(d, t, { done: true }))] }))) : ""}
         <p class="small muted" style="margin-top:8px">${esc(d.regles.jour)} ${esc(d.regles.duree)}</p></section>`;
   const todoSide = `<section class="card daycard"><div class="card-h"><h2>Relances de pistes échues</h2><span class="count">${d.relances.length}</span></div>
-        <div class="list">${d.relances.map((r) => `<a class="row" href="#/pistes/${r.id}"><div class="rm"><div class="rt">${esc(r.nom.trim())}</div><div class="rs">${esc(r.tache.nom)}</div><div class="chips" style="margin-top:4px">${r.etape ? `<span class="chip">${esc(lab(r.etape))}</span>` : ""}</div></div><div class="rr"><span class="due ${r.joursRetard > 0 ? "late" : "today"}">${r.joursRetard > 0 ? esc(fd(r.tache.echeance)) : "Aujourd'hui"}</span>${stars(r.prio)}</div></a>`).join("") || `<p class="empty">Aucune relance échue.</p>`}</div>
+        <div class="list">${d.relances.map((r) => `<a class="row" href="#/pistes/${r.id}"><div class="rm"><div class="rt">${esc(r.nom.trim())}</div><div class="rs">${repereActivite(r.tache)}${esc(r.tache.nom)}</div><div class="chips" style="margin-top:4px">${r.etape ? `<span class="chip">${esc(lab(r.etape))}</span>` : ""}</div></div><div class="rr"><span class="due ${r.joursRetard > 0 ? "late" : "today"}">${r.joursRetard > 0 ? esc(fd(r.tache.echeance)) : "Aujourd'hui"}</span>${stars(r.prio)}</div></a>`).join("") || `<p class="empty">Aucune relance échue.</p>`}</div>
         <p class="small muted" style="margin-top:6px">${esc(d.regles.relances)}${d.pistesSansTache ? ` ${d.pistesSansTache} pistes actives n'ont aucune tâche ouverte : <a class="lnk" href="#/pistes">Prospection</a>.` : ""}</p></section>
       <section class="card daycard"><div class="card-h"><h2>Prêtes à relire</h2><span class="count">${d.relire.length}</span></div>
         <div class="list">${d.relire.map((t) => miniTask(d, t)).join("") || `<p class="empty">Rien à relire.</p>`}</div></section>`;
@@ -407,7 +411,7 @@ function renderE() {
   const d = E.data;
   if (!d) { eHost.innerHTML = head + `<p>Chargement depuis le miroir de Notion…</p></section>`; return; }
   const sy = syncOf(d), k = d.kpis;
-  const relRow = (r) => `<a class="row" href="#/pistes/${r.id}"><div class="rm"><div class="rt">${esc(r.nom.trim())}</div><div class="rs clamp2">${esc(r.tache.nom)}</div><div class="chips" style="margin-top:6px">${r.etape ? `<span class="chip">${esc(lab(r.etape))}</span>` : ""}${r.issue && lab(r.issue) !== "En cours" ? `<span class="chip">${esc(lab(r.issue))}</span>` : ""}</div></div><div class="rr"><span class="due ${r.tache.echeance < d.date ? "late" : r.tache.echeance === d.date ? "today" : ""}">${r.tache.echeance === d.date ? "Aujourd'hui" : esc(fd(r.tache.echeance))}</span>${stars(r.prio)}</div></a>`;
+  const relRow = (r) => `<a class="row" href="#/pistes/${r.id}"><div class="rm"><div class="rt">${esc(r.nom.trim())}</div><div class="rs clamp2">${repereActivite(r.tache)}${esc(r.tache.nom)}</div><div class="chips" style="margin-top:6px">${r.etape ? `<span class="chip">${esc(lab(r.etape))}</span>` : ""}${r.issue && lab(r.issue) !== "En cours" ? `<span class="chip">${esc(lab(r.issue))}</span>` : ""}</div></div><div class="rr"><span class="due ${r.tache.echeance < d.date ? "late" : r.tache.echeance === d.date ? "today" : ""}">${r.tache.echeance === d.date ? "Aujourd'hui" : esc(fd(r.tache.echeance))}</span>${stars(r.prio)}</div></a>`;
   const actRow = (t) => `<div class="xrow">${actRowA(t)}${croixAnnuler(t)}</div>`;
   const actRowA = (t) => `<div class="arow" data-rowhref="#/todo/${t.id}"><div class="am"><div class="an"><a class="ttl" href="#/todo/${t.id}">${esc(t.nom)}</a></div><div class="ameta chips">${t.prio === "P1" ? chip("P1", "red") : ""}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><span class="due ${t.echeance < d.date ? "late" : "today"}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span></div>`;
   eHost.innerHTML = head + `<p class="muted">${syncSpan(sy, true)}${E.loading ? ", mise à jour…" : ""}</p></section>

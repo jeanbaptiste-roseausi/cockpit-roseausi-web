@@ -3,7 +3,7 @@
 import { boutonPreparer } from "./preparation.js";
 import { croixAnnuler } from "./annuler.js";
 import { contactsApi, todoApi, projetsIndex, pistesApi, reseauApi, googleApi } from "./api.js";
-import { blocActivites } from "./activites.js";
+import { blocActivites, hrefProchaine, repereActivite } from "./activites.js";
 import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, parcChip, taSpan, syncOf, syncSpan, staleBanner, natureChip, setNoteSaver , swapHTML, toastUndo, fmtIcon, initials } from "./ui.js";
 import { invalidateReseau, pLab, pCol, lab, toastLien } from "./reseau.js";
 import { jetonsHTML } from "./jetons.js";
@@ -410,7 +410,7 @@ function prochaineBloc(o, z) {
   const autres = z?.autresTaches ? ` <span class="small muted">et ${z.autresTaches} autre${z.autresTaches > 1 ? "s" : ""} tâche${z.autresTaches > 1 ? "s" : ""}</span>` : "";
   const tache = o.rz === undefined ? `<p class="empty">Chargement de la prochaine action…</p>`
     : !z || !z.prochaineCalculee ? `<p class="small muted">Prochaine action non calculée pour l'instant (TO DO illisible).</p>`
-    : z.prochaine ? `<p class="cp-next"><a href="#/todo/${esc(z.prochaine.id)}">${esc(z.prochaine.nom)}</a> ${z.prochaine.echeance ? due(z.prochaine.echeance) : `<span class="chip dash">Sans échéance</span>`}${autres}</p>`
+    : z.prochaine ? `<p class="cp-next">${repereActivite(z.prochaine)}<a href="${esc(hrefProchaine(z.prochaine))}">${esc(z.prochaine.nom)}</a> ${z.prochaine.echeance ? due(z.prochaine.echeance) : `<span class="chip dash">Sans échéance</span>`}${autres}</p>`
     : `<p class="nx-none">Aucune action planifiée</p>`;
   return `<h3 class="sh">Prochaine action</h3>${tache}
     <form class="planf" id="cp-plan" onsubmit="return false">
@@ -550,7 +550,7 @@ function pistesSection(o) {
 // Prochaine action de la piste : sa tâche ouverte liée à l'échéance la plus proche (26/11/2026).
 const pisteRow = (x) => `<a class="row" href="#/pistes/${x.id}"><div class="rm"><div class="rt">${esc(x.nom)}</div>
     <div class="ameta">${x.etape ? `<span class="chip">${esc(x.etape)}</span>` : ""}${x.issue ? `<span class="chip">${esc(x.issue)}</span>` : ""}</div>
-    ${x.prochaine ? `<div class="rs clamp2">${ic("arrow", "ic-sm")} ${esc(x.prochaine.nom)}</div>` : x.prochaineCalculee ? `<div class="rs nx-none">Aucune action planifiée</div>` : ""}</div><div class="rr">${x.prochaine?.echeance ? due(x.prochaine.echeance) : ""}</div></a>`;
+    ${x.prochaine ? `<div class="rs clamp2">${ic("arrow", "ic-sm")} ${repereActivite(x.prochaine)}${esc(x.prochaine.nom)}</div>` : x.prochaineCalculee ? `<div class="rs nx-none">Aucune action planifiée</div>` : ""}</div><div class="rr">${x.prochaine?.echeance ? due(x.prochaine.echeance) : ""}</div></a>`;
 
 // ---------------- Contacts « À créer » (C7, lot 2 suite) ----------------
 

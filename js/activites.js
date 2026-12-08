@@ -65,6 +65,13 @@ const HREF = {
 };
 const REL = [["contacts", "contact", "users", "Contact"], ["pistes", "piste", "target", "Piste"], ["projets", "projet", "folder", "Projet"], ["taches", "tache", "todo", "Tâche"], ["echanges", "echange", "note", "Échange"]];
 
+/**
+ * Prochaine action d'une piste ou d'une personne (lot B, 08/12/2026) : une tâche TO DO, ou une activité ouverte
+ * (`activite` : son type). Adresse de sa fiche et repère d'activité.
+ */
+export const hrefProchaine = (nx) => nx?.activite ? `#/activites/${nx.id}` : `#/todo/${nx?.id}`;
+export const repereActivite = (nx) => nx?.activite ? `<span class="act-mk" title="Activité ${esc(nx.activite)}">${ic(TYPE_IC[nx.activite] || "clock", "ic-sm")}${esc(nx.activite)}</span>` : "";
+
 // ---------------------------------------------------------------------------------------------
 // État
 
@@ -394,6 +401,7 @@ export const activitesView = {
     renderEcran();
     chargerListe(!!S.liste);
     verifierRetours();
+    if (!CONV.lu) essaiConversion();
   },
   open(id) { ouvrirFicheLegere(id); },
   close() { S.rep = null; },
@@ -429,6 +437,39 @@ function groupesHTML() {
   }).join("");
 }
 
+// Conversion des tâches TO DO Relance (lot B, 08/12/2026) : l'essai (rien n'est écrit) est lu à l'ouverture de l'écran ;
+// le panneau n'apparaît que s'il reste des tâches à convertir. « Convertir » lance la conversion réelle.
+const CONV = { r: null, err: null, cours: false, fait: null, lu: false };
+
+async function essaiConversion() {
+  if (CONV.cours) return;
+  try { CONV.r = await activitesApi.convertir("essai"); CONV.err = null; }
+  catch (e) { CONV.err = e.message; }
+  CONV.lu = true; renderEcran();
+}
+
+async function conversionReelle() {
+  if (CONV.cours || !CONV.r?.total) return;
+  CONV.cours = true; renderEcran();
+  try {
+    CONV.fait = await activitesApi.convertir("reel");
+    toast(`${CONV.fait.faites.length} tâche${CONV.fait.faites.length > 1 ? "s" : ""} convertie${CONV.fait.faites.length > 1 ? "s" : ""} en activités${CONV.fait.erreurs.length ? `, ${CONV.fait.erreurs.length} en erreur` : ""}.`);
+    CONV.r = null; await chargerListe(true);
+  } catch (e) { CONV.err = e.message; }
+  CONV.cours = false; essaiConversion();
+}
+
+function panneauConversion() {
+  const f = CONV.fait;
+  const bilan = f ? `<p class="small">${f.faites.length} tâche${f.faites.length > 1 ? "s" : ""} convertie${f.faites.length > 1 ? "s" : ""}${f.erreurs.length ? `, ${f.erreurs.length} en erreur : ${f.erreurs.map((x) => esc(x.message)).join(" ; ")}` : ""}.</p>` : "";
+  const r = CONV.r;
+  if (!r?.total) return f || CONV.err ? `<section class="card act-conv">${bilan}${CONV.err ? `<p class="small">${esc(CONV.err)}</p>` : ""}</section>` : "";
+  return `<section class="card act-conv" aria-label="Relances TO DO à convertir"><div class="card-h"><h2>Relances TO DO à convertir</h2><span class="count">${r.total}</span></div>
+    <p class="small muted">Chaque tâche ouverte de type Relance devient une activité Relancer (même nom, échéance, contacts, pistes, projets, corps), puis passe à Annulé avec la ligne « Convertie en activité le ${esc(r.today.slice(8, 10))}/${esc(r.today.slice(5, 7))} » dans son Récap. Rien n'est supprimé.</p>
+    <ul class="act-conv-l">${r.liste.map((x) => `<li><a class="lnk" href="#/todo/${esc(x.tache)}">${esc(x.nom)}</a> <span class="small muted">${x.echeanceVide ? "sans échéance, aujourd'hui" : esc(fd(x.echeance))}${x.fil ? ", fil Gmail" : ""}${x.deja ? ", activité déjà créée" : ""}</span></li>`).join("")}</ul>
+    ${bilan}<div class="dact"><button class="btn sm pri" data-actconv ${CONV.cours ? "disabled" : ""}>${CONV.cours ? "Conversion en cours…" : `Convertir ${r.total > 1 ? `les ${r.total} tâches` : "la tâche"}`}</button></div></section>`;
+}
+
 function renderEcran() {
   if (!ecran?.isConnected) return;
   const f = S.filtre;
@@ -439,6 +480,7 @@ function renderEcran() {
       <div class="act-cs" role="group" aria-label="Filtrer par origine">${chips("data-actforig", ORIGINES, f.origine, "Toutes origines")}</div>
     </div>
     <p class="small muted act-regle">${esc(S.liste?.regle || "")}${S.liste?.synchro ? ` ${syncSpan(S.liste.synchro)}` : ""}${S.listeLoading ? ", mise à jour…" : ""}</p>
+    ${panneauConversion()}
     <div class="act-grps">${groupesHTML()}</div></div>`);
 }
 
@@ -522,6 +564,7 @@ document.addEventListener("click", (e) => {
   }
   const retry = t.closest("[data-actretry]");
   if (retry) { e.preventDefault(); chargerFiche(retry.dataset.actretry); majBlocs(retry.dataset.actretry); return; }
+  if (t.closest("[data-actconv]")) { e.preventDefault(); conversionReelle(); return; }
   if (t.closest("[data-actrelire]")) { e.preventDefault(); chargerListe(); renderEcran(); return; }
   const h = t.closest("[data-acthist]");
   if (h) { const c = h.dataset.acthist; const ouvert = !h.parentElement.open; if (ouvert) S.hist.add(c); else S.hist.delete(c); return; }

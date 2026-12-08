@@ -1779,3 +1779,10 @@ details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5p
   .act-g { flex: 1 1 100%; }
   .act-g .btn.sm { flex: 1 1 0; min-width: 0; padding: 5px 6px; }
 }
+/* Lot B des activités (08/12/2026) : repère d'une prochaine action qui est une activité. */
+.act-mk { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; padding: 0 7px; border-radius: var(--r-chip); background: var(--teal-50); color: var(--teal-strong); font-size: 11.5px; font-weight: 700; line-height: 18px; white-space: nowrap; vertical-align: 1px; }
+.act-mk .ic { width: 12px; height: 12px; }
+/* Conversion des tâches TO DO Relance (lot B des activités, 08/12/2026). */
+.act-conv{margin-bottom:12px}
+.act-conv-l{margin:6px 0 10px;padding-left:18px}
+.act-conv-l li{margin:3px 0;overflow-wrap:anywhere}

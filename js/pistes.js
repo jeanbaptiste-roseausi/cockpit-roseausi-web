@@ -8,7 +8,7 @@ import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox, par
 import { lignesHTML, bindLignes, liens, doublons, viaDe } from "./pipeline.js";
 import { estSourcing, etapesPipe, etapeParDefaut, groupeSourcing, bindSourcing, ligneMesure, SOURCING_COL } from "./sourcing.js";
 import { setTaskEtat } from "./todo.js";
-import { blocActivites } from "./activites.js";
+import { blocActivites, hrefProchaine, repereActivite } from "./activites.js";
 import { $, esc, ic, nrm, fd, due, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, fmtIcon, taSpan, chip, syncOf, syncSpan, staleBanner, initials, setNoteSaver, swapHTML } from "./ui.js";
 import { og } from "./origines.js";
 import { ppOpts, ppSel, ppTxt, ppLink, ppBtn, ppBand, saFold, nextLine } from "./props.js";
@@ -85,7 +85,7 @@ const autres = (p) => p.autresTaches ? ` <span class="small muted">+ ${p.autresT
 function nxLine(p) {
   if (!p.prochaineCalculee) return `<div class="rs clamp2 small muted">Prochaine action non calculée (TO DO illisible)</div>`;
   if (!p.prochaine) return `<div class="rs nx-none">${ic("alert", "ic-sm")} Aucune action planifiée</div>`;
-  return `<div class="rs clamp2">${ic("arrow", "ic-sm")} ${esc(p.prochaine.nom)}${autres(p)}</div>`;
+  return `<div class="rs clamp2">${ic("arrow", "ic-sm")} ${repereActivite(p.prochaine)}${esc(p.prochaine.nom)}${autres(p)}</div>`;
 }
 const nxDue = (p) => p.prochaine ? (p.prochaine.echeance ? due(p.prochaine.echeance) : `<span class="chip dash">Sans échéance</span>`) : "";
 /** Note libre de Notion (texte « Prochaine action » et sa date), jamais modifiée par le cockpit. */
@@ -213,8 +213,8 @@ function pilotage() {
   return syncLine(` ${esc(S.regles?.ponderation || "")}`) + `
   <div class="kpis">
     <div class="kpi"><b>${sy.actives}</b><span>Pistes actives</span><small>sur ${sy.total} pistes</small></div>
-    <div class="kpi ${rel.length ? "alert" : ""}"><b>${rel.length}</b><span>Relances dues</span><small>prochaine tâche échue</small></div>
-    <div class="kpi ${sans.length ? "alert" : ""}"><b>${sans.length}</b><span>Sans prochaine action</span><small>pistes actives sans tâche ouverte</small></div>
+    <div class="kpi ${rel.length ? "alert" : ""}"><b>${rel.length}</b><span>Relances dues</span><small>prochaine tâche ou activité échue</small></div>
+    <div class="kpi ${sans.length ? "alert" : ""}"><b>${sans.length}</b><span>Sans prochaine action</span><small>pistes actives sans tâche ni activité ouverte</small></div>
     <div class="kpi"><b>${j1(pond).replace(" j", "")}<small> j</small></b><span>Jours pondérés</span><small>pipe ouvert, formule Notion</small></div>
   </div>
   ${ligneMesure(sy)}
@@ -633,7 +633,7 @@ function band(o, p) {
     can("Gagné/Perdu") ? ppSel(`data-piprop="Gagné/Perdu"`, opts("Gagné/Perdu"), p.issue ? esc(lab(p.issue)) : "+ Issue", "Issue", p.issue ? ISS_CL[lab(p.issue)] ?? "" : "pp-add dash", busy("Gagné/Perdu")) : issChip(p.issue, true).replace('class="chip', 'class="chip pp'),
     can("Prio") ? ppSel(`data-piprop="Prio"`, opts("Prio", "Non définie"), prioShown, "Priorité", n == null ? "pp-add dash" : "pp-stars", busy("Prio")) : n != null ? ppTxt(prioShown, "pp-stars") : "",
     opp ? ppTxt("Opportunité", "st-relire") : "",
-    !p.prochaineCalculee ? "" : nx ? ppLink(`#/todo/${nx.id}`, `${nxLate ? ic("alert", "ic-sm") : ic("flag", "ic-sm")}${nx.echeance ? esc(fd(nx.echeance)) : "Sans échéance"}`, `pp-calc dash ${nxLate ? "c-crit" : ""}`, `Prochaine action, tâche TO DO liée : ${nx.nom}`) : "",
+    !p.prochaineCalculee ? "" : nx ? ppLink(hrefProchaine(nx), `${nxLate ? ic("alert", "ic-sm") : ic(nx.activite ? "clock" : "flag", "ic-sm")}${nx.echeance ? esc(fd(nx.echeance)) : "Sans échéance"}`, `pp-calc dash ${nxLate ? "c-crit" : ""}`, `Prochaine action, ${nx.activite ? `activité ${nx.activite}` : "tâche TO DO liée"} : ${nx.nom}`) : "",
     ppTxt(last ? `Dernier échange ${esc(ago(last))}` : "Aucun échange", "pp-calc dash", last ? `${fd(last)}, calculé depuis le journal` : "Calculé depuis le journal"),
     ppBtn(`data-pisec="reperes"`, `${esc(pct(p.probabilite))} · ${esc(j1(p.joursPonderes))} pondéré${p.joursPonderes > 1 ? "s" : ""}`, "pp-calc dash", "Pondération, formules Notion. Le détail est dans Repères"),
     // « Via » (lot 3) : recommandeurs des contacts de la piste, hors « moi, réseau perso ».
@@ -647,7 +647,7 @@ function synthese(o, p, open) {
   const nx = p.prochaine;
   return `<h3 class="sh">Résumé</h3>${p.resume ? `<p class="rec">${esc(p.resume)}</p>` : `<p class="empty">Pas de résumé dans Notion.</p>`}
     ${!p.prochaineCalculee ? `<p class="small muted">Prochaine action non calculée, les tâches TO DO n'ont pas pu être lues.</p>`
-      : nx ? nextLine("Prochaine action", `<a href="#/todo/${esc(nx.id)}">${esc(nx.nom)}</a>${nx.echeance ? due(nx.echeance) : `<span class="small muted">sans échéance</span>`}${p.autresTaches ? `<span class="small muted">et ${p.autresTaches} autre${p.autresTaches > 1 ? "s" : ""} tâche${p.autresTaches > 1 ? "s" : ""}</span>` : ""}`)
+      : nx ? nextLine("Prochaine action", `${repereActivite(nx)}<a href="${esc(hrefProchaine(nx))}">${esc(nx.nom)}</a>${nx.echeance ? due(nx.echeance) : `<span class="small muted">sans échéance</span>`}${p.autresTaches ? `<span class="small muted">et ${p.autresTaches} autre${p.autresTaches > 1 ? "s" : ""} tâche${p.autresTaches > 1 ? "s" : ""}</span>` : ""}`)
       : isActive(p) ? `<div class="banner dashed" style="margin-top:12px">${ic("alert", "ic-sm")}<span>Aucune action planifiée. Le bouton Planifier, en haut de la fiche, crée la tâche liée.</span></div>` : ""}
     ${noteLibre(p)}
     ${open.length ? `<h3 class="sh">À faire <button class="lnk" data-pisec="actions">${open.length}</button></h3><div class="list">${open.slice(0, 3).map((t) => taskRow(t, S.busy.has("t:" + t.id))).join("")}</div>` : ""}
@@ -674,7 +674,7 @@ function suivi(o, p) {
   };
   return `<form class="form" onsubmit="return false">${FIELDS.map(fld).join("")}</form>
     <h3 class="sh">Prochaine action${og("pistes", "prochaine")}</h3>
-    ${p.prochaine ? `<p><a href="#/todo/${esc(p.prochaine.id)}">${esc(p.prochaine.nom)}</a> ${nxDue(p)}${autres(p)}</p>` : `<p class="nx-none">Aucune action planifiée</p>`}
+    ${p.prochaine ? `<p>${repereActivite(p.prochaine)}<a href="${esc(hrefProchaine(p.prochaine))}">${esc(p.prochaine.nom)}</a> ${nxDue(p)}${autres(p)}</p>` : `<p class="nx-none">Aucune action planifiée</p>`}
     ${planForm(p.id, S.busy.has("plan:" + p.id), "ps")}
     ${noteLibre(p)}
     <p class="small muted" style="margin-top:10px">Chaque champ est écrit dans Notion dès qu'il change. Les jours estimés, la probabilité et les jours pondérés se recalculent dans Notion. Mes notes se modifient dans le panneau de droite. CA et résumé se modifient dans Notion.</p>`;
