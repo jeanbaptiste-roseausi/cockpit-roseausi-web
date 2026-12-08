@@ -1670,3 +1670,28 @@ button.ev { font: inherit; text-align: left; }
 .xs-c .chip input { margin: 0 4px 0 0; }
 .xs-f { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 600px) { .xs-r .lb { min-width: 0; width: 100%; } .xs-t textarea { flex-basis: 100%; } }
+
+/* Actions : panneau Filtres (08/12/2026) — puces à choix multiples, filtres actifs retirables sous la barre. */
+.tf-btn .tf-nb { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 2px; border-radius: 9px; background: var(--teal); color: var(--on-teal); font-size: 11px; font-weight: 700; }
+.tf-btn.ouvert { background: var(--teal-50); }
+.tf-panel { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px 18px; margin: -4px 0 12px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: var(--r-card); background: var(--surface); min-width: 0; }
+.tf-g { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tf-gh { font-size: 12px; font-weight: 700; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .03em; }
+.tf-gq { width: 100%; min-width: 0; padding: 5px 9px; font-size: 13px; }
+.tf-cs { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.tfc { appearance: none; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 3px 10px; border: 1.5px solid var(--line); border-radius: var(--r-chip); background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
+.tfc:hover { background: var(--teal-25); }
+.tfc .tfl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tfc .tfn { flex: none; font-size: 11px; font-weight: 700; color: var(--ink-muted); }
+.tfc.on { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
+.tfc.on .tfn { color: var(--on-teal); }
+.tfc.zero:not(.on) { opacity: .5; }
+.tf-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -4px 0 12px; min-width: 0; }
+.tfa .ic { flex: none; }
+@media (max-width: 900px) {
+  .tf-panel { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  .tfc { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+  .tf-act .lnk { min-height: 36px; }
+  .tf-gq { min-height: 36px; font-size: 16px; }
+  .bar .tf-btn { min-height: 36px; }
+}

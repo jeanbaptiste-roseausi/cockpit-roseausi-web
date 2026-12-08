@@ -20,7 +20,9 @@ const TEXTES = ["Récap", "Mes notes"]; // textes longs : envoyés avec la valeu
 
 const S = {
   items: null, done: null, schema: null, loading: false, error: null, fetchedAt: null, synchro: null,
-  f: { v: "ouvertes", proj: "", q: "", mode: "liste" },
+  // x : filtres du panneau Filtres (08/12/2026), retenus d'une visite à l'autre ; panel : panneau ouvert ; gq : recherche
+  // dans un groupe de puces.
+  f: { v: "ouvertes", q: "", mode: "liste", x: null, panel: false, gq: {} },
   justDone: new Set(),  // tâches terminées pendant la session : restent visibles, barrées, jusqu'à l'actualisation
   open: null,           // fiche ouverte : { id, task, values, saving: Set, error }
 };
@@ -88,9 +90,59 @@ const pisteName = (id) => S.pistesNoms?.[id] ?? (S.schema?.pistes || []).find((p
 const pisteChip = (id) => { const n = pisteName(id); return n ? `<span class="chip st-encours" title="Piste">${ic("target", "ic-sm")}${esc(n)}</span>` : ""; };
 const contactName = (id) => contactsList.sync().find((c) => nid(c.id) === nid(id))?.nom;
 
+// ---------------- Filtres (08/12/2026) ----------------
+// Panneau « Filtres » : groupes de puces à choix multiples, OU dans un groupe, ET entre les groupes, en plus de la vue
+// et de la recherche. Les choix sont gardés dans localStorage ; une valeur qui n'existe plus est ignorée.
+
+const FCLE = "cockpit.actions.filtres";
+const SANS = "~";
+const ECH = [["retard", "En retard"], ["auj", "Aujourd'hui"], ["sept", "7 prochains jours"], ["tard", "Plus tard"], ["sans", "Sans échéance"]];
+const BLOCS_DEF = ["Prêt à envoyer", "À préparer", "À relancer", "À décider"];
+const echDe = (t) => { if (!t.echeance) return "sans"; const d = ddiff(t.echeance); return d < 0 ? "retard" : d === 0 ? "auj" : d <= 7 ? "sept" : "tard"; };
+const optsDe = (k, def = []) => S.schema?.editable?.[k]?.options?.length ? S.schema.editable[k].options : def;
+const nomPiste = (v) => Object.entries(S.pistesNoms || {}).find(([k]) => nid(k) === v)?.[1] ?? pisteName(v);
+// Groupes : clé, libellé, valeurs d'une tâche, choix fixes (toujours montrés) ou relation (valeurs présentes seulement).
+const GROUPES = [
+  { k: "etat", lab: "État", val: (t) => [t.etat || SANS], fixe: () => (S.f.v === "faites" ? ["Terminé", "Annulé"] : optsDe("État").filter((e) => !isDone({ etat: e }))).map((e) => [e, etatLabel(e)]), tous: () => optsDe("État").map((e) => [e, etatLabel(e)]), nom: (v) => v === SANS ? "Sans état" : etatLabel(v) },
+  { k: "prio", lab: "Prio", val: (t) => [t.prio || SANS], fixe: () => optsDe("Prio", ["P1", "P2", "P3"]).map((x) => [x, x]), nom: (v) => v === SANS ? "Sans prio" : v },
+  { k: "ech", lab: "Échéance", val: (t) => [echDe(t)], fixe: () => ECH, nom: (v) => ECH.find(([x]) => x === v)?.[1] },
+  { k: "type", lab: "Type d'action", val: (t) => [t.typeAction || SANS], fixe: () => optsDe("Type d'action").map((x) => [x, x]), nom: (v) => v === SANS ? "Sans type" : v },
+  { k: "bloc", lab: "Bloc", val: (t) => [t.bloc || t.blocDeduit || SANS], fixe: () => optsDe("Bloc", BLOCS_DEF).map((x) => [x, x]), nom: (v) => v === SANS ? "Sans bloc" : v },
+  { k: "proj", lab: "Projet", rel: true, val: (t) => (t.projets || []).map(nid), nom: (v) => projById(v)?.nom || "Projet sans nom" },
+  { k: "ini", lab: "Initiative", rel: true, val: (t) => (t.themes || []).map(nid), nom: (v) => iniById(v)?.nom || "Initiative sans nom" },
+  { k: "piste", lab: "Piste", rel: true, val: (t) => (t.pistesIds || []).map(nid), nom: (v) => nomPiste(v) || "Piste sans nom" },
+  { k: "contact", lab: "Contact", rel: true, val: (t) => (t.contacts || []).map(nid), nom: (v) => contactName(v) || "Contact" },
+  { k: "orig", lab: "Origine", val: (t) => [t.creeParAgent ? "agent" : "autre"], fixe: () => [["agent", "Créée par un agent"], ["autre", "Pas par un agent"]], nom: (v) => v === "agent" ? "Créée par un agent" : "Pas par un agent" },
+];
+const filtresVides = () => Object.fromEntries(GROUPES.map((g) => [g.k, []]));
+function lireFiltres() {
+  const x = filtresVides();
+  try {
+    const o = JSON.parse(localStorage.getItem(FCLE) || "null");
+    if (o && typeof o === "object") for (const g of GROUPES) if (Array.isArray(o[g.k])) x[g.k] = [...new Set(o[g.k].filter((v) => typeof v === "string"))].slice(0, 60);
+  } catch { /* stockage indisponible ou illisible : aucun filtre */ }
+  return x;
+}
+function garderFiltres() { try { localStorage.setItem(FCLE, JSON.stringify(S.f.x)); } catch { /* stockage indisponible */ } }
+S.f.x = lireFiltres();
+
+/** Filtres en vigueur : valeurs gardées qui existent encore (choix du schéma, ou valeur portée par une tâche chargée). */
+function actifs() {
+  const toutes = (S.items || []).concat(S.done || []);
+  const A = {};
+  for (const g of GROUPES) {
+    const connus = new Set([...(g.tous || g.fixe || (() => []))().map(([v]) => v), ...toutes.flatMap(g.val)]);
+    A[g.k] = (S.f.x[g.k] || []).filter((v) => connus.has(v));
+  }
+  return A;
+}
+const nbActifs = (A) => GROUPES.reduce((n, g) => n + A[g.k].length, 0);
+const passe = (t, A, sauf) => GROUPES.every((g) => g.k === sauf || !A[g.k].length || g.val(t).some((v) => A[g.k].includes(v)));
+
 // ---------------- Liste ----------------
 
-function filtered() {
+/** Tâches de la vue courante (Ouvertes, En retard…), avant la recherche et les filtres. */
+function deLaVue() {
   const f = S.f;
   let list;
   if (f.v === "faites") list = (S.done || []).slice().sort((a, b) => (b.modifie || "").localeCompare(a.modifie || ""));
@@ -98,38 +150,81 @@ function filtered() {
   if (f.v === "retard") list = list.filter((t) => t.echeance && ddiff(t.echeance) < 0);
   if (f.v === "relire") list = list.filter((t) => t.etat === "Prêt à relire");
   if (f.v === "prospection") list = list.filter((t) => t.pistes > 0 || t.projets.some((p) => nid(p) === PROSPECTION_PROJECT));
-  if (f.proj) list = list.filter((t) => t.projets.some((p) => nid(p) === nid(f.proj)));
-  const q = nrm(f.q.trim());
-  // Recherche (lot 1 bis, POC) : intitulé, type, projet, initiative, récap, synthèse agent, Mes notes, noms des contacts.
-  if (q) list = list.filter((t) => nrm([t.nom, t.typeAction, t.texte, ...t.projets.map((p) => projById(p)?.nom), ...(t.themes || []).map((x) => iniById(x)?.nom), ...(t.contacts || []).map(contactName), ...(t.pistesIds || []).map(pisteName)].join(" ")).includes(q));
-  if (f.v !== "faites") list.sort((a, b) => (a.echeance || "9").localeCompare(b.echeance || "9") || (a.prio || "P9").localeCompare(b.prio || "P9"));
   return list;
 }
+function cherche(list) {
+  const q = nrm(S.f.q.trim());
+  // Recherche (lot 1 bis, POC) : intitulé, type, projet, initiative, récap, synthèse agent, Mes notes, noms des contacts.
+  if (q) list = list.filter((t) => nrm([t.nom, t.typeAction, t.texte, ...t.projets.map((p) => projById(p)?.nom), ...(t.themes || []).map((x) => iniById(x)?.nom), ...(t.contacts || []).map(contactName), ...(t.pistesIds || []).map(pisteName)].join(" ")).includes(q));
+  return list;
+}
+function filtered(A = actifs()) {
+  const list = cherche(deLaVue()).filter((t) => passe(t, A));
+  if (S.f.v !== "faites") list.sort((a, b) => (a.echeance || "9").localeCompare(b.echeance || "9") || (a.prio || "P9").localeCompare(b.prio || "P9"));
+  return list;
+}
+
+const fx = (g, v) => `${g.lab} : ${g.nom(v)}`;
+/** Panneau Filtres : un groupe de puces par critère, chacune avec son nombre de tâches (vue, recherche et autres groupes). */
+function panneau(A) {
+  const vue = deLaVue(), base = cherche(vue);
+  return `<div class="tf-panel" id="tf-panel" role="region" aria-label="Filtres">${GROUPES.map((g) => {
+    const L = base.filter((t) => passe(t, A, g.k)), n = new Map();
+    for (const t of L) for (const v of new Set(g.val(t))) n.set(v, (n.get(v) || 0) + 1);
+    const vus = new Set();
+    let ch = [];
+    const add = (v, lab) => { if (!vus.has(v)) { vus.add(v); ch.push([v, lab ?? g.nom(v)]); } };
+    if (g.rel) {
+      const pres = new Set(vue.flatMap(g.val));
+      for (const v of A[g.k]) pres.add(v);
+      [...pres].map((v) => [v, g.nom(v)]).sort((a, b) => a[1].localeCompare(b[1], "fr")).forEach(([v, l]) => add(v, l));
+    } else {
+      for (const [v, l] of g.fixe()) add(v, l);
+      for (const v of [...vue.flatMap(g.val), ...A[g.k]]) add(v);
+    }
+    if (!ch.length) return "";
+    const long = g.rel && ch.length > 8, q = nrm((S.f.gq[g.k] || "").trim());
+    if (long && q) ch = ch.filter(([v, l]) => A[g.k].includes(v) || nrm(l).includes(q));
+    const id = `tfg-${g.k}`;
+    return `<div class="tf-g" role="group" aria-labelledby="${id}"><div class="tf-gh" id="${id}">${esc(g.lab)}</div>
+      ${long ? `<input class="inp tf-gq" type="search" data-tfq="${g.k}" data-fk="q|${g.k}" placeholder="Chercher" aria-label="Chercher dans ${esc(g.lab)}" value="${esc(S.f.gq[g.k] || "")}" autocomplete="off">` : ""}
+      <div class="tf-cs">${ch.map(([v, l]) => { const on = A[g.k].includes(v), c = n.get(v) || 0;
+        return `<button type="button" class="tfc${on ? " on" : ""}${c ? "" : " zero"}" data-tfx="${g.k}" data-tfv="${esc(v)}" data-fk="c|${g.k}|${esc(v)}" aria-pressed="${on}" aria-label="${esc(fx(g, v))}" title="${c} tâche${c > 1 ? "s" : ""}"><span class="tfl">${esc(l)}</span><span class="tfn">${c}</span></button>`; }).join("") || `<span class="small muted">Aucune valeur</span>`}</div></div>`;
+  }).join("")}</div>`;
+}
+/** Filtres actifs en puces retirables sous la barre (vues aussi par l'agent de l'écran : aria-pressed, hors de .card). */
+function puceActives(A) {
+  const l = GROUPES.flatMap((g) => A[g.k].map((v) => `<button type="button" class="tfc on tfa" data-tfx="${g.k}" data-tfv="${esc(v)}" aria-pressed="true" aria-label="${esc(fx(g, v))}" title="Retirer ce filtre"><span class="tfl">${esc(g.lab)} ${esc(g.nom(v))}</span>${ic("close", "ic-sm")}</button>`));
+  return l.length ? `<div class="tf-act">${l.join("")}<button type="button" class="lnk" data-tfclear>Tout effacer</button></div>` : "";
+}
+let contactsDemandes = false;
 
 function render() {
   if (!host) return;
   const f = S.f;
   const seg = (v, lab) => `<button class="${f.v === v ? "on" : ""}" data-tv="${v}">${lab}</button>`;
   const mseg = (v, lab) => `<button class="${f.mode === v ? "on" : ""}" data-tmode="${v}" aria-pressed="${f.mode === v}">${lab}</button>`;
-  const usedProj = new Set((S.items || []).flatMap((t) => t.projets.map(nid)));
-  const projOpts = projets().filter((p) => usedProj.has(nid(p.id)));
+  const pret = !!S.items && !(f.v === "faites" && !S.done);
+  const A = pret ? actifs() : null, nA = A ? nbActifs(A) : 0;
+  // Noms des contacts (liste des contacts, déjà utilisée par la recherche) : lus une fois pour le groupe Contact.
+  if (pret && (f.panel || A.contact.length) && !contactsDemandes && (S.items || []).some((t) => t.contacts?.length)) { contactsDemandes = true; contactsList().then(() => render()); }
   const head = `<div class="bar">
       <div class="seg" role="group" aria-label="Vue">${seg("ouvertes", "Ouvertes")}${seg("retard", "En retard")}${seg("relire", "Prêtes à relire")}${seg("prospection", "Prospection")}${seg("faites", "Faites (14 j)")}</div>
-      <label class="sr" for="tf-p">Projet</label>
-      <select class="sel" id="tf-p"><option value="">Tous les projets</option>${projOpts.map((p) => `<option value="${p.id}" ${f.proj === p.id ? "selected" : ""}>${esc(p.nom)}</option>`).join("")}</select>
       <label class="sr" for="tf-q">Filtrer</label>
-      <input class="inp grow" id="tf-q" type="search" placeholder="Intitulé, récap, notes, contact…" value="${esc(f.q)}" autocomplete="off">
+      <input class="inp grow" id="tf-q" data-fk="q" type="search" placeholder="Intitulé, récap, notes, contact…" value="${esc(f.q)}" autocomplete="off">
+      <button type="button" class="btn sm tf-btn${f.panel ? " ouvert" : ""}" data-tfpanel data-fk="panel" aria-expanded="${f.panel}" aria-controls="tf-panel">${ic("filter", "ic-sm")}Filtres${nA ? `<span class="tf-nb">${nA}</span>` : ""}</button>
       <div class="seg" role="group" aria-label="Affichage">${mseg("liste", ic("list", "ic-sm") + " Liste")}${mseg("kanban", ic("board", "ic-sm") + " Kanban")}</div>
       <a class="btn sm pri" href="#/todo/new">${ic("plus", "ic-sm")}Tâche</a>
-    </div>`;
+    </div>${pret && f.panel ? panneau(A) : ""}${pret ? puceActives(A) : ""}`;
   let body;
   if (S.error) body = `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(S.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`;
   else if (!S.items || (f.v === "faites" && !S.done)) body = `<div class="card"><p class="empty">Chargement des tâches depuis Notion…</p></div>`;
   else {
-    const list = filtered();
+    const list = filtered(A);
     const late = (S.items || []).filter((t) => !isDone(t) && t.echeance && ddiff(t.echeance) < 0).length;
-    body = `${staleBanner(S.synchro)}<p class="small muted" style="margin:-4px 0 10px">${list.length} tâche${list.length > 1 ? "s" : ""}${f.v === "faites" ? " terminées ou annulées ces 14 derniers jours" : ` sur ${S.items.filter((t) => !isDone(t)).length} ouvertes, dont ${late} en retard`}${S.synchro ? `, ${syncSpan(S.synchro)}` : ""}${S.loading ? ", mise à jour…" : ""}.</p>`;
-    if (!list.length) body += `<p class="empty">Aucune tâche pour ces filtres.</p>`;
+    const tot = f.v === "faites" ? S.done.length : S.items.filter((t) => !isDone(t)).length;
+    body = `${staleBanner(S.synchro)}<p class="small muted tf-compte" style="margin:-4px 0 10px">${list.length} tâche${list.length > 1 ? "s" : ""} sur ${tot}${f.v === "faites" ? ` terminée${tot > 1 ? "s" : ""} ou annulée${tot > 1 ? "s" : ""} ces 14 derniers jours` : ` ouverte${tot > 1 ? "s" : ""}, dont ${late} en retard`}${S.synchro ? `, ${syncSpan(S.synchro)}` : ""}${S.loading ? ", mise à jour…" : ""}.</p>`;
+    if (!list.length) body += `<p class="empty">Aucune tâche pour ces filtres.${nA || f.q.trim() ? ` <button type="button" class="lnk" data-tfclear>Tout effacer</button>` : ""}</p>`;
     else if (f.mode === "kanban") body += kanban(list);
     else if (f.v === "faites") body += `<div class="card"><div class="list">${list.map(row).join("")}</div></div>`;
     else {
@@ -138,9 +233,17 @@ function render() {
       body += `<div class="grid2">${G.map(([lab, fn]) => { const it = list.filter(fn); return it.length ? `<section class="card"><div class="card-h"><h2>${lab}</h2><span class="count">${it.length}</span></div><div class="list">${it.map(row).join("")}</div></section>` : ""; }).join("")}</div>`;
     }
   }
-  const active = document.activeElement?.id, pos = document.activeElement?.selectionStart;
+  // Rendu sans perte du focus ni du défilement : l'élément actif est retrouvé par sa clé data-fk.
+  const ae = document.activeElement, fk = host.contains(ae) ? ae?.dataset?.fk : null;
+  let sel = null;
+  try { sel = fk && ae.tagName === "INPUT" ? [ae.selectionStart, ae.selectionEnd] : null; } catch { /* */ }
+  const sy = window.scrollY;
   host.innerHTML = head + body;
-  if (active === "tf-q") { const i = $("#tf-q", host); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } }
+  if (fk) {
+    const el = [...host.querySelectorAll("[data-fk]")].find((x) => x.dataset.fk === fk);
+    if (el) { el.focus({ preventScroll: true }); if (sel) try { el.setSelectionRange(sel[0], sel[1]); } catch { /* */ } }
+  }
+  if (window.scrollY !== sy) window.scrollTo(0, sy);
 }
 
 function row(t) {
@@ -607,7 +710,17 @@ export function bindTodoEvents(root) {
     const chk = e.target.closest("[data-tdone]");
     if (chk) { e.preventDefault(); toggleDone(chk.dataset.tdone, chk); return; }
     const m = e.target.closest("[data-tmode]");
-    if (m) { S.f.mode = m.dataset.tmode; render(); }
+    if (m) { S.f.mode = m.dataset.tmode; render(); return; }
+    const x = e.target.closest("[data-tfx]");
+    if (x) {
+      const a = S.f.x[x.dataset.tfx], v = x.dataset.tfv;
+      if (!a) return;
+      const i = a.indexOf(v);
+      if (i >= 0) a.splice(i, 1); else a.push(v);
+      garderFiltres(); render(); return;
+    }
+    if (e.target.closest("[data-tfclear]")) { S.f.x = filtresVides(); S.f.q = ""; S.f.gq = {}; garderFiltres(); render(); return; }
+    if (e.target.closest("[data-tfpanel]")) { S.f.panel = !S.f.panel; render(); }
   });
   // Glisser-déposer du kanban (souris, ordinateur).
   let dragId = null;
@@ -623,8 +736,10 @@ export function bindTodoEvents(root) {
     try { await update(id, { "État": etat }, `État : ${etatLabel(etat)}.`); } catch (err) { toast(err.message, "err"); }
     render(); renderDrawer();
   });
-  root.addEventListener("input", (e) => { if (e.target.id === "tf-q") { S.f.q = e.target.value; render(); } });
-  root.addEventListener("change", (e) => { if (e.target.id === "tf-p") { S.f.proj = e.target.value; render(); } });
+  root.addEventListener("input", (e) => {
+    if (e.target.id === "tf-q") { S.f.q = e.target.value; render(); return; }
+    if (e.target.dataset?.tfq) { S.f.gq[e.target.dataset.tfq] = e.target.value; render(); }
+  });
 }
 
 export function bindTodoDrawerEvents(root) {
