@@ -1088,6 +1088,9 @@ a.chip.pp:hover, button.chip.pp:hover { border-color: var(--teal); }
 .pkpis.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @container drawer (max-width: 900px) { .pkpis.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .chip.pp { padding: 5px 11px; } .props { gap: 6px 5px; } }
+/* Entrée d'agenda source d'une tâche (07/12/2026) : le titre se tronque, la date reste visible. */
+.chip.pp.src .src-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip.pp.src .src-d, .chip.pp.src .ic { flex: none; }
 /* Puce de fraîcheur de la page Contexte (lot C du contexte, 01/12/2026) : la puce, puis le détail sur sa propre ligne. */
 .frwrap { display: contents; }
 .chip.frp { max-width: 100%; min-width: 0; }

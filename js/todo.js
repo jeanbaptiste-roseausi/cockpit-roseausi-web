@@ -360,6 +360,7 @@ function band(o, nameOfProj) {
     ini && ready ? ppSel(`data-tini="1"`, ini, iniNom ? `${ic("layers", "ic-sm")}${esc(iniNom)}` : "+ Initiative", "Initiative, choisir une initiative rattache aussi la tâche à son projet", iniNom ? "" : "pp-add dash", o.saving.has(THEME_REL))
       : (t.themes || []).map(iniChip).join("").replaceAll('class="chip', 'class="chip pp'),
     ...(t.pistesListe || []).map((p) => ppLink(`#/pistes/${p.id}`, `${ic("target", "ic-sm")}${esc(p.nom)}`, "pi", "Ouvrir la piste")),
+    ...(t.sourcesListe || []).slice(0, 3).map(sourceChip),
     !t.projets.length && !t.pistes ? ppBtn(`data-tsec="liens"`, "+ Projet ou piste", "pp-add dash", "Rattacher la tâche") : "",
     can("Type d'action") ? ppSel(`data-tprop="Type d'action"`, opts("Type d'action", "Non défini"), t.typeAction ? taSpan(t.typeAction) : "+ Type", "Type d'action", t.typeAction ? "" : "pp-add dash", o.saving.has("Type d'action")) : t.typeAction ? ppTxt(taSpan(t.typeAction)) : "",
     can("Bloc") ? ppSel(`data-tprop="Bloc"`, opts("Bloc", "Non défini"), esc(t.bloc || t.blocDeduit || "+ Bloc"), t.bloc ? "Bloc" : "Bloc déduit du type d'action et de l'état, choisis-en un pour le fixer", t.bloc ? "" : t.blocDeduit ? "pp-calc dash" : "pp-add dash", o.saving.has("Bloc"))
@@ -369,6 +370,18 @@ function band(o, nameOfProj) {
     t.creeParAgent ? ppTxt("Créée par l'agent", "pp-calc dash") : "",
   ];
   return ppBand(chips);
+}
+// Entrée d'agenda d'où vient la tâche (Réunion source, 07/12/2026), lue dans le miroir par la fonction todo, jamais
+// modifiée ici. Échange ou rendez-vous : titre court et date ; brief du matin : « Brief du JJ/MM ». Le clic ouvre la
+// fiche de l'entrée dans l'Agenda (#/journal/<id>, aussi pour un brief : Ma journée n'ouvre pas un brief par l'adresse).
+const jjmm = (iso) => { const m = String(iso || "").match(/^\d{4}-(\d{2})-(\d{2})/); return m ? `${m[2]}/${m[1]}` : ""; };
+const titreCourt = (s) => { const x = String(s || "").replace(/^\d{2}-\d{2}\s+/, "").trim(); return x.length > 40 ? x.slice(0, 39).trimEnd() + "…" : x; };
+function sourceChip(s) {
+  const d = jjmm(s.date);
+  // Le titre se tronque seul (span), la date reste visible même sur un écran étroit.
+  const shown = s.brief ? esc(d ? `Brief du ${d}` : "Brief du matin") : s.titre ? `<span class="src-t">${esc(titreCourt(s.titre))}</span>${d ? `<span class="src-d"> · ${esc(d)}</span>` : ""}` : "Entrée d'agenda";
+  const title = s.titre ? `Tâche issue de ${s.titre}${d ? `, le ${d}` : ""}. Ouvrir l'entrée d'agenda` : "Ouvrir l'entrée d'agenda d'où vient la tâche";
+  return ppLink(`#/journal/${s.id}`, `${ic(s.brief ? "note" : "cal", "ic-sm")}${shown}`, "src", title).replace("<a ", "<a data-tsource ");
 }
 const etatCls = (e) => (etatChip(e, true).match(/class="chip ([^"]*)"/) || [])[1] || "";
 
