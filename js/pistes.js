@@ -13,6 +13,7 @@ import { og } from "./origines.js";
 import { ppOpts, ppSel, ppTxt, ppLink, ppBtn, ppBand, saFold, nextLine } from "./props.js";
 import { jetonsHTML } from "./jetons.js";
 import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
+import { boutonEchange, brancherFil, filHTML } from "./echanges.js";
 
 const S = {
   items: null, etapes: [], origines: [], issues: [], synthese: null, regles: null, pn: {}, cn: {},
@@ -357,16 +358,24 @@ async function openPiste(id) {
   const sec = nextSec?.id === id ? nextSec.sec : S.open?.id === id ? S.open.sec : "synthese";
   nextSec = null;
   const gagne = gagneDemande === id; gagneDemande = null;
-  S.open = { id, p: fromList ? { ...fromList, partial: true } : null, values: null, error: null, sec, gagne, plan: false, done: new Map() };
+  S.open = { id, p: fromList ? { ...fromList, partial: true } : null, values: null, error: null, sec, gagne, plan: false, done: new Map(), fil: undefined };
   if (sec === "contacts") loadContacts();
   setDrawerOwner("pistes");
   renderDrawer();
+  // Échanges en fil chronologique (08/12/2026, echanges.js), en parallèle de la fiche.
+  rechargerFil(id);
   try {
     const r = await pistesApi.get(id);
     if (S.open?.id !== id) return;
     S.open.p = r.piste; S.open.values = r.values; S.open.editable = r.editable; S.open.synchro = syncOf(r);
   } catch (e) { if (S.open?.id === id) S.open.error = e.message; }
   renderDrawer();
+}
+
+/** Relit le fil des échanges de la piste ouverte (après une saisie ou Annuler). */
+function rechargerFil(id) {
+  pistesApi.echanges(id).then((r) => { if (S.open?.id === id) { S.open.fil = r; renderDrawer(); } })
+    .catch(() => { if (S.open?.id === id) { S.open.fil = "error"; renderDrawer(); } });
 }
 
 function renderDrawer() {
@@ -385,23 +394,28 @@ function renderDrawer() {
   const tasks = full ? (p.taches || []).map((t) => o.done.get(t.id) || t) : [];
   const open = tasks.filter((t) => !isDone(t));
   const cur = SECS[o.sec] ? o.sec : "synthese";
-  const secs = [["synthese", SECS.synthese], ["detail", SECS.detail], ["suivi", SECS.suivi], ["echanges", SECS.echanges, full && p.echanges ? p.echanges.length : null], ["actions", SECS.actions, full && p.taches ? open.length : null], ["contacts", SECS.contacts, p.contacts.length], ["reperes", SECS.reperes]];
+  const secs = [["synthese", SECS.synthese], ["detail", SECS.detail], ["suivi", SECS.suivi], ["echanges", SECS.echanges, Array.isArray(o.fil?.fil) ? o.fil.fil.length : null], ["actions", SECS.actions, full && p.taches ? open.length : null], ["contacts", SECS.contacts, p.contacts.length], ["reperes", SECS.reperes]];
   const body = !full && cur !== "synthese" ? `<p class="empty">Chargement…</p>` : {
     synthese: () => synthese(o, p, open),
     detail: () => detailSec(o, p),
     suivi: () => suivi(o, p),
-    echanges: () => echanges(p, 400),
+    echanges: () => filHTML(o.fil, { cle: `piste:${o.id}` }),
     actions: () => p.taches == null ? `<p class="empty">Tâches non lues : le miroir TO DO n'est pas prêt.</p>` : tasks.length ? `<div class="list">${tasks.map((t) => taskRow(t, S.busy.has("t:" + t.id))).join("")}</div>` : `<p class="empty">Aucune tâche liée.</p>`,
     contacts: () => contacts(o, p),
     reperes: () => reperes(p),
   }[cur]();
+  brancherFil({
+    cle: `piste:${o.id}`, owner: "pistes", rerender: renderDrawer, recharger: () => rechargerFil(o.id),
+    montrer: () => { o.sec = "echanges"; renderDrawer(); },
+    ctx: { contacts: (p.contacts || []).map((id) => ({ id, nom: p.contactsNoms?.[id] || null })), piste: p.id },
+  });
   drawerHost.innerHTML = `
     <div class="dh"><div class="dact">
       ${won ? `<span class="chip c-good">${ic("win", "ic-sm")}Gagnée</span>` : `<button class="btn sm pri" data-piact="gagne" ${o.values ? "" : "disabled"}>${ic("win", "ic-sm")}Marquer gagnée</button>`}
       ${iss === "Perdu" ? `<button class="btn sm" data-piact="rouvrir" ${o.values ? "" : "disabled"}>${ic("reset", "ic-sm")}Rouvrir</button>` : !won ? `<button class="btn sm danger" data-piact="perdu" ${o.values ? "" : "disabled"}>${ic("close", "ic-sm")}Perdue</button>` : ""}
       <button class="btn sm" data-piact="plan" aria-expanded="${o.plan ? "true" : "false"}" title="Crée une tâche TO DO liée à la piste">${ic("flag", "ic-sm")}Planifier</button>
       <a class="btn sm" href="#/todo/new/piste/${p.id}" title="Nouvelle tâche liée à cette piste, créée dans la base TO DO">${ic("todo", "ic-sm")}Action</a>
-      <button class="btn sm" disabled title="Échanges au lot 6">${ic("plus", "ic-sm")}Échange</button></div>
+      ${boutonEchange(!full)}</div>
       <span class="ifmt">${ic("target")}</span><div style="flex:1;min-width:0"><h1>${esc(p.nom)}</h1>
       ${band(o, p)}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
@@ -635,7 +649,7 @@ function synthese(o, p, open) {
       : isActive(p) ? `<div class="banner dashed" style="margin-top:12px">${ic("alert", "ic-sm")}<span>Aucune action planifiée. Le bouton Planifier, en haut de la fiche, crée la tâche liée.</span></div>` : ""}
     ${noteLibre(p)}
     ${open.length ? `<h3 class="sh">À faire <button class="lnk" data-pisec="actions">${open.length}</button></h3><div class="list">${open.slice(0, 3).map((t) => taskRow(t, S.busy.has("t:" + t.id))).join("")}</div>` : ""}
-    ${p.echanges ? `<h3 class="sh">Derniers échanges <button class="lnk" data-pisec="echanges">${p.echanges.length}</button></h3>${echanges(p, 3)}` : ""}
+    <h3 class="sh">Derniers échanges ${Array.isArray(o.fil?.fil) ? `<button class="lnk" data-pisec="echanges">${o.fil.fil.length}</button>` : ""}</h3>${filHTML(o.fil, { court: true })}
     ${saFold(p.syntheseAgent)}`;
 }
 
@@ -662,12 +676,6 @@ function suivi(o, p) {
     ${planForm(p.id, S.busy.has("plan:" + p.id), "ps")}
     ${noteLibre(p)}
     <p class="small muted" style="margin-top:10px">Chaque champ est écrit dans Notion dès qu'il change. Les jours estimés, la probabilité et les jours pondérés se recalculent dans Notion. Mes notes se modifient dans le panneau de droite. CA et résumé se modifient dans Notion.</p>`;
-}
-
-function echanges(p, n) {
-  if (p.echanges == null) return `<p class="empty">Échanges non lus : le miroir du journal n'est pas prêt.</p>`;
-  const list = p.echanges.slice(0, n);
-  return list.length ? `<div class="list">${list.map((e) => `<a class="row" href="${esc(e.url)}" target="_blank" rel="noopener">${fmtIcon(e.format)}<div class="rm"><div class="rt">${esc(e.titre)}</div><div class="rs">${esc(fd(e.date))}${e.format ? " · " + esc(lab(e.format)) : ""}</div></div>${ic("ext", "ic-sm")}</a>`).join("")}</div>` : `<p class="empty">Aucun échange au journal.</p>`;
 }
 
 function contacts(o, p) {

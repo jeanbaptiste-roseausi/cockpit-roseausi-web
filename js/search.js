@@ -1,13 +1,23 @@
 // Recherche globale (repris du POC) : contacts, tâches ouvertes et projets déjà lus par les vues, et pistes (lot 2).
-// Les échanges s'ajouteront avec leur module (lot 6).
+// Depuis le 08/12/2026, les échanges du registre (mails, rendez-vous, LinkedIn) et du Journal de bord, cherchés par
+// leur titre à la fonction pendant la frappe (lien vers leur fiche).
 // 08/12/2026 : toujours visible en haut du menu de gauche sur ordinateur (Ctrl+K ou Cmd+K y met le focus, depuis
 // n'importe quel écran ou fiche ; l'éditeur de livrable n'utilise que Ctrl+S). Sur téléphone, le menu de gauche est
 // masqué : la loupe « Chercher » de la barre du bas ouvre le même champ en panneau haut, clavier ouvert.
-import { projetsIndex } from "./api.js";
+import { projetsIndex, contactsApi } from "./api.js";
+import { hrefLigne } from "./echanges.js";
 import { contactIndex } from "./contacts.js";
 import { taskIndex } from "./todo.js";
 import { pisteIndex, lab as pisteLab } from "./pistes.js";
-import { $, esc, ic, av, nrm, etatLabel } from "./ui.js";
+import { $, esc, ic, av, nrm, etatLabel, fd } from "./ui.js";
+
+// Échanges : une lecture par texte cherché, gardée le temps de la session de recherche.
+const ECH = new Map();
+function echangesDe(q) {
+  if (!ECH.has(q)) ECH.set(q, contactsApi.rechercheEchanges(q).then((r) => r.resultats || []).catch(() => null));
+  return ECH.get(q);
+}
+const ICONE_ECH = { mail: "mail", rdv: "cal", linkedin: "in", journal: "note" };
 
 let data = null, loading = null, box = null;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -48,8 +58,8 @@ async function ensure() {
 export function mountSearch(el) {
   if (!el) return;
   box = el;
-  data = null; // relu à chaque changement de vue pour rester à jour
-  el.innerHTML = `${ic("search")}<label class="sr" for="gq">Rechercher un contact, une tâche, un projet, une piste</label>
+  data = null; ECH.clear(); // relu à chaque changement de vue pour rester à jour
+  el.innerHTML = `${ic("search")}<label class="sr" for="gq">Rechercher un contact, une tâche, un projet, une piste, un échange</label>
     <input id="gq" type="search" placeholder="Rechercher" autocomplete="off" aria-keyshortcuts="${MAC ? "Meta+K" : "Control+K"}">
     <kbd class="s-kbd" aria-hidden="true">${MAC ? "⌘ K" : "Ctrl K"}</kbd>
     <button type="button" class="s-close" data-act="closesearch" aria-label="Fermer la recherche">${ic("close")}</button>
@@ -61,7 +71,8 @@ export function mountSearch(el) {
     res.hidden = false;
     placer(input, res);
     if (!data) res.innerHTML = `<p class="small muted" style="padding:8px">Lecture depuis Notion…</p>`;
-    const d = await ensure();
+    const brut = input.value.trim();
+    const [d, E] = await Promise.all([ensure(), new Promise((r) => setTimeout(r, 200)).then(() => nrm(input.value.trim()) === q ? echangesDe(brut) : null)]);
     if (nrm(input.value.trim()) !== q) return;
     const words = q.split(/\s+/);
     const hit = (s) => { const h = nrm(s); return words.every((w) => h.includes(w)); };
@@ -73,7 +84,8 @@ export function mountSearch(el) {
     const html = grp("Contacts", C, (c) => `<a href="#/contacts/${c.id}">${av(c)}<span>${esc(c.nom)}${c.position ? ` <span class="small muted">· ${esc(c.position)}</span>` : ""}</span></a>`)
       + grp("Tâches ouvertes", T, (t) => `<a href="#/todo/${t.id}"><span class="ifmt sm">${ic("todo", "ic-sm")}</span><span>${esc(t.nom)} <span class="small muted">· ${esc(etatLabel(t.etat))}</span></span></a>`)
       + grp("Projets", P, (p) => `<a href="#/projets/${p.id}"><span class="ifmt sm">${ic("folder", "ic-sm")}</span><span>${esc(p.nom)} <span class="small muted">· ${esc(p.etat || "")}</span></span></a>`)
-      + grp("Pistes", PI, (p) => `<a href="#/pistes/${p.id}"><span class="ifmt sm">${ic("target", "ic-sm")}</span><span>${esc(p.nom)} <span class="small muted">· ${esc(pisteLab(p.etape))}</span></span></a>`);
+      + grp("Pistes", PI, (p) => `<a href="#/pistes/${p.id}"><span class="ifmt sm">${ic("target", "ic-sm")}</span><span>${esc(p.nom)} <span class="small muted">· ${esc(pisteLab(p.etape))}</span></span></a>`)
+      + grp("Échanges", (E || []).slice(0, 8), (x) => `<a href="${esc(hrefLigne({ fiche: { type: x.type, id: x.id } }))}"><span class="ifmt sm">${ic(ICONE_ECH[x.type] || "note", "ic-sm")}</span><span>${esc(x.titre)} <span class="small muted">· ${esc(x.canal || "")}${x.quand ? " · " + esc(fd(String(x.quand).slice(0, 10))) : ""}</span></span></a>`);
     res.innerHTML = (html || `<p class="small muted" style="padding:8px">Aucun résultat.</p>`)
       + (d.partial ? `<p class="small muted" style="padding:6px 8px">Une des bases n'a pas pu être lue, résultats incomplets.</p>` : "");
   };

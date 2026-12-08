@@ -13,6 +13,7 @@ import { ppOpts, ppSel, ppTxt, ppLink, ppBand, saFold, nextLine } from "./props.
 import { refreshPistes, pisteSection } from "./pistes.js";
 import { modeDemande, modesSeg } from "./modes.js";
 import { estSourcing } from "./sourcing.js";
+import { boutonEchange, brancherFil, filHTML } from "./echanges.js";
 
 const S = {
   items: null, schema: null, loading: false, error: null, fetchedAt: null, synchro: null,
@@ -158,9 +159,9 @@ async function openContact(id) {
   S.open = { id, contact: fromList ? { ...fromList, partial: true } : null, values: null, saving: new Set(), error: null, tasks: null, pistes: null, sec, echanges: undefined, rz: undefined, memoire: undefined };
   setDrawerOwner("contacts");
   renderDrawer();
-  // Fiche alignée sur l'artefact (26/11/2026) : échanges du contact et mises en lien, en parallèle.
-  contactsApi.echanges(id).then((r) => { if (S.open?.id === id) { S.open.echanges = r; renderDrawer(); } })
-    .catch(() => { if (S.open?.id === id) { S.open.echanges = "error"; renderDrawer(); } });
+  // Fiche alignée sur l'artefact (26/11/2026) : échanges du contact et mises en lien, en parallèle. Depuis le 08/12/2026,
+  // fil chronologique (Journal, mails, rendez-vous, LinkedIn, echanges.js).
+  rechargerEchanges(id);
   reseauData().then((r) => { if (S.open?.id === id) { S.open.rz = r; renderDrawer(); } })
     .catch(() => { if (S.open?.id === id) { S.open.rz = null; renderDrawer(); } });
   // Pistes liées (lot 2, suite), en parallèle.
@@ -185,6 +186,12 @@ async function openContact(id) {
   renderDrawer();
 }
 
+/** Relit le fil des échanges du contact ouvert (après une saisie ou Annuler). */
+function rechargerEchanges(id) {
+  contactsApi.echanges(id).then((r) => { if (S.open?.id === id) { S.open.echanges = r; renderDrawer(); } })
+    .catch(() => { if (S.open?.id === id) { S.open.echanges = "error"; renderDrawer(); } });
+}
+
 // ---------------- Fiche contact alignée sur l'artefact (26/11/2026) ----------------
 // Artefact « Pilotage RoseauSI » 1795698879-79f6, dContact : en-tête « + Échange », « Mise en lien », « Piste »,
 // « Action », puis nom, organisation et nature ; onglets Synthèse, Parcours réseau, Échanges, Mails, Pistes,
@@ -206,7 +213,7 @@ function secsOf(c, o) {
   const openN = Array.isArray(o.tasks) ? o.tasks.filter((x) => !isDone(x)).length : null;
   const s = [["synthese", SECS.synthese]];
   if (isPerson(c)) s.push(["parcours", SECS.parcours]);
-  s.push(["echanges", SECS.echanges, Array.isArray(o.echanges?.echanges) ? o.echanges.echanges.length : null]);
+  s.push(["echanges", SECS.echanges, Array.isArray(o.echanges?.fil) ? o.echanges.fil.length : null]);
   if (c.type !== "Réseau") s.push(["mails", SECS.mails]);
   s.push(["pistes", SECS.pistes, Array.isArray(o.pistes) ? o.pistes.length : null], ["taches", SECS.taches, openN]);
   if (isPerson(c)) { const z = rzOf(o, c.id); s.push(["liens", SECS.liens, z ? z.recommandePar.length + z.aRecommande.length : null]); }
@@ -235,9 +242,13 @@ function renderDrawer() {
   if (o.sec === "detail") o.sec = "memoire"; // nouvelle clé de l'onglet Détail (08/12/2026), même onglet
   const cur = secs.some((x) => x[0] === o.sec) ? o.sec : "synthese";
   if (cur === "memoire" && o.memoire === undefined) loadMemoire(o);
-  // En-tête de l'artefact : + Échange (lot 6, pas encore porté), Mise en lien (personne), Piste, Action.
+  // En-tête de l'artefact : + Échange (WhatsApp, SMS, appel, LinkedIn, 08/12/2026), Mise en lien (personne), Piste, Action.
+  brancherFil({
+    cle: `contact:${o.id}`, owner: "contacts", rerender: renderDrawer, recharger: () => rechargerEchanges(o.id),
+    montrer: () => { o.sec = "echanges"; renderDrawer(); }, ctx: { contacts: [{ id: o.id, nom: c.nom }], piste: null },
+  });
   const acts = [
-    `<button class="btn sm pri" disabled title="Créer un échange depuis le cockpit : lot 6, pas encore porté">${ic("plus", "ic-sm")}Échange</button>`,
+    boutonEchange(),
     isPerson(c) ? `<button class="btn sm" data-csec="liens">${ic("link", "ic-sm")}Mise en lien</button>` : "",
     `<a class="btn sm" href="#/pistes/new/contact/${o.id}">${ic("target", "ic-sm")}Piste</a>`,
     `<a class="btn sm" href="#/todo/new/${o.id}">${ic("todo", "ic-sm")}Action</a>`,
@@ -246,7 +257,7 @@ function renderDrawer() {
   ].join("");
   const sub = [subOf(c), c.type !== "Personne" ? c.segmentation : null].filter(Boolean).join(" · ");
   const body = {
-    synthese: () => synthese(o), parcours: () => parcoursSec(o), echanges: () => echangesSec(o, 400), mails: () => mailsSec(o),
+    synthese: () => synthese(o), parcours: () => parcoursSec(o), echanges: () => filHTML(o.echanges, { cle: `contact:${o.id}` }), mails: () => mailsSec(o),
     pistes: () => pistesSection(o), taches: () => tasksSection(o), liens: () => liensSec(o), membres: () => membresSec(c),
     fiche: () => o.values ? form(o) : `<p class="empty">Chargement des champs…</p>`, memoire: () => memoireSec(o),
   }[cur]();
@@ -301,7 +312,7 @@ function synthese(o) {
     c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ic("mail", "ic-sm")}Écrire</a>` : "",
     c.linkedin ? `<a class="btn sm" href="${esc(c.linkedin)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}LinkedIn</a>` : "",
   ].join("");
-  const ech = Array.isArray(o.echanges?.echanges) ? o.echanges.echanges : null;
+  const ech = Array.isArray(o.echanges?.fil) ? o.echanges.fil : null;
   // Pistes du sourcing (08/12/2026) : pas encore ouvertes, elles restent dans l'onglet des pistes du contact.
   const openPs = Array.isArray(o.pistes) ? o.pistes.filter((p) => /En cours/.test(p.issue || "") && !estSourcing(p)) : null;
   const orgs = !isPerson(c) && !c.partial && (c.rattacheANoms || []).length ? (c.rattacheANoms || []).map((x) => x.nom ? `<a class="chip pp" href="#/contacts/${x.id}">${esc(x.nom)}</a>` : "").join("") : "";
@@ -310,7 +321,7 @@ function synthese(o) {
     ${orgs ? `<h3 class="sh">Rattachements</h3><div class="chips">${orgs}</div>` : ""}
     ${open && open.length ? `<h3 class="sh">À faire <button class="lnk" data-csec="taches">${open.length}</button></h3><div class="list">${open.slice(0, 3).map(taskRow).join("")}</div>` : ""}
     ${openPs && openPs.length ? `<h3 class="sh">Pistes ouvertes</h3><div class="list">${openPs.slice(0, 3).map(pisteRow).join("")}</div>` : ""}
-    <h3 class="sh">Derniers échanges ${ech ? `<button class="lnk" data-csec="echanges">${ech.length}</button>` : ""}</h3>${echangesSec(o, 3, true)}
+    <h3 class="sh">Derniers échanges ${ech ? `<button class="lnk" data-csec="echanges">${ech.length}</button>` : ""}</h3>${filHTML(o.echanges, { court: true })}
     ${saFold(c.syntheseAgent)}
     ${c.modifie ? `<p class="small muted" style="margin-top:14px">Modifié dans Notion le ${esc(new Date(c.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}. Les notes se modifient dans le panneau Mes notes.</p>` : ""}`;
 }
@@ -431,18 +442,6 @@ async function planifierContact(o) {
     if (S.open === o) { o.rz = rz; if (t) o.tasks = t.tasks; }
   } catch (e) { toast(e.message, "err"); }
   finally { o.saving.delete("plan"); renderDrawer(); }
-}
-
-// ---- Échanges (artefact, timeline : directs, puis via la piste) ----
-function echangesSec(o, max, court = false) {
-  const e = o.echanges;
-  if (e === undefined) return `<p class="empty">Chargement des échanges…</p>`;
-  if (e === "error" || !e.lu) return `<p class="empty">Échanges indisponibles pour l'instant (miroir du Journal).</p>`;
-  if (!e.echanges.length) return `<p class="empty">Aucun échange rattaché.</p>`;
-  const list = e.echanges.slice(0, max);
-  return `<div class="list">${list.map((x) => `<a class="row" href="#/journal/${x.id}">${fmtIcon(x.format)}<div class="rm"><div class="rt">${esc(x.titre)}</div><div class="rs">${esc(fd(x.date))}${x.format ? " · " + esc(String(x.format).replace(/^[^\p{L}\p{N}]+/u, "")) : ""}</div></div>
-    <div class="rr">${x.via === "piste" ? `<span class="chip dash" title="Contact déduit via la piste${x.piste && e.pistesNoms[x.piste] ? " « " + esc(e.pistesNoms[x.piste]) + " »" : ""}">via la piste</span>` : ""}</div></a>`).join("")}</div>
-    ${!court && e.echanges.length > max ? `<p class="small muted" style="margin-top:6px">Et ${e.echanges.length - max} échanges plus anciens.</p>` : ""}`;
 }
 
 // ---- Mails : fils Gmail du contact, par son adresse, six mois (lot 5b) ----

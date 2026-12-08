@@ -112,7 +112,12 @@ export const contactsApi = {
   aCreer: () => call("contacts", "/a-creer"),
   doublons: (nom) => call("contacts", `/doublons?nom=${encodeURIComponent(nom)}`),
   // Fiche alignée sur l'artefact (26/11/2026) : échanges du contact, Mémoire (corps de la page Notion).
-  echanges: (id) => call("contacts", `/${id}/echanges`),
+  // Échanges en fil chronologique (08/12/2026) : fil, fiche courte, saisie, Annuler, recherche.
+  echanges: (id, frais = false) => call("contacts", `/${id}/echanges${frais ? "?frais=1" : ""}`),
+  echange: (canal, id) => call("contacts", `/echanges/${encodeURIComponent(canal)}/${encodeURIComponent(id)}`),
+  saisieEchange: (b) => call("contacts", "/echanges/saisie", { method: "POST", body: b }),
+  annulerEchange: (b) => call("contacts", "/echanges/annuler", { method: "POST", body: b }),
+  rechercheEchanges: (q) => call("contacts", `/echanges/recherche?q=${encodeURIComponent(q)}`),
   memoire: (id, frais = false) => call("contacts", `/${id}/memoire${frais ? "?frais=1" : ""}`),
   memoireBloc: (id, bloc) => call("contacts", `/${id}/memoire/${bloc}`),
   create: (values, { piste = null, confirmerDoublon = false, confirmerDoublonOrganisation = false } = {}) => call("contacts", "", { method: "POST", body: { values, ...(piste ? { piste } : {}), confirmerDoublon, ...(confirmerDoublonOrganisation ? { confirmerDoublonOrganisation } : {}) } }),
@@ -144,6 +149,7 @@ export const pistesApi = {
   ofContact: (id) => call("pistes", `?contact=${encodeURIComponent(id)}`),
   ofProjet: (id) => call("pistes", `?projet=${encodeURIComponent(id)}`),
   get: (id) => call("pistes", `/${id}`),
+  echanges: (id, frais = false) => call("pistes", `/${id}/echanges${frais ? "?frais=1" : ""}`),
   update: (id, changes, avant) => call("pistes", `/${id}`, { method: "PATCH", body: { changes, ...(avant ? { avant } : {}) } }),
   schema: () => call("pistes", "/schema"),
   // Création (26/11/2026) : pistes proches d'abord, puis création confirmée.

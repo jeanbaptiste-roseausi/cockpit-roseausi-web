@@ -3,7 +3,7 @@
 // #/contacts/new, #/contacts/new/piste/<id de la piste> (création d'un contact, 26/11/2026),
 // #/todo/new/projet/<id du projet>, #/todo/new/piste/<id de la piste> (lot 2, suite), #/projets, #/projets/<id>, #/pistes, #/pistes/<id> (lot 2), #/reseau/carte (Mises en lien),
 // #/journee (accueil), #/ensemble, #/journal, #/journal/<id> (lot 5a), #/a-traiter, #/reglages (lot 5b ; retour de Google
-// en ?google=<issue>#/reglages).
+// en ?google=<issue>#/reglages), #/echange/mail/<fil Gmail>, #/echange/rdv/<id>, #/echange/linkedin/<id> (08/12/2026).
 // Refonte Pistes, lot 4 (04/12/2026) : #/reseau sans mode, ou en mode Parcours (#/reseau/parcours), ouvre #/pistes
 // en Lignes avec le filtre d'origine Réseau ; #/reseau/carte ouvre les Mises en lien ; #/reseau/<id> la fiche contact.
 import { onAuth, sendMagicLink, signOut, isAllowed, lireSession, sessionEnregistree, suivreReveil, consumeUrlTokens, connexionParLien } from "./session.js";
@@ -17,6 +17,7 @@ import { journeeView, ensembleView, bindJourneeEvents } from "./journee.js";
 import { journalView, bindJournalEvents, bindJournalDrawerEvents } from "./journal.js";
 import { aTraiterView, reglagesView, bindGoogleEvents, lireIssueGoogle } from "./google.js";
 import { bindMailEvents } from "./mail.js";
+import { echangeView, bindEchangesEvents } from "./echanges.js";
 import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
 import { miroirApi, todoApi, pistesApi, reseauApi } from "./api.js";
@@ -34,8 +35,8 @@ import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from
 // journée, et Réglages (liaison Google) en dernier. L'entrée grisée « Mails » est retirée : les mails sont dans
 // À traiter, Ma journée, le Journal et la fiche Contact.
 const VIEWS = [journeeView, aTraiterView, ensembleView, pistesView, contactsView, journalView, projetsView, todoView, reglagesView];
-/** Vues atteignables par l'adresse : celles du menu, plus les Mises en lien. */
-const ROUTES = [...VIEWS, reseauView];
+/** Vues atteignables par l'adresse : celles du menu, plus les Mises en lien et les fiches d'échange (#/echange/<canal>/<id>, 08/12/2026). */
+const ROUTES = [...VIEWS, reseauView, echangeView];
 const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 /** Parcours réseau, dans Pistes : mode Lignes, filtre d'origine Réseau. */
 // L'adresse change d'abord (synchrone) : l'écran Pistes déjà affiché se redessine alors tout de suite.
@@ -197,7 +198,7 @@ function route() {
   }
   if (id) {
     if (id === "new" && v.openNew) openDrawer(() => v.openNew(extra, extra2));
-    else openDrawer(() => v.open(id));
+    else openDrawer(() => v.open(id, extra));
   } else closeDrawer(false);
   // Lot 3 bis : le panneau Agent suit l'écran ouvert.
   window.dispatchEvent(new CustomEvent("cockpit:vue"));
@@ -308,6 +309,7 @@ bindJournalEvents($("#app"));
 bindJournalDrawerEvents($("#dr-body"));
 bindGoogleEvents($("#app"));
 bindMailEvents($("#dr-body"));
+bindEchangesEvents($("#dr-body"));
 bindNotes($("#dr-side"));
 bindAgent($("#dr-side"));
 bindAriane();
