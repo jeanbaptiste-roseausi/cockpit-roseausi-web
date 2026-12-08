@@ -227,7 +227,7 @@ function texte(t) {
 
 const ESTID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const val = (v) => v == null || v === "" || (Array.isArray(v) && !v.length) ? "vide" : Array.isArray(v) ? (v.every((x) => ESTID.test(String(x))) ? `${v.length} lien${v.length > 1 ? "s" : ""}` : v.join(", ")) : v === true ? "oui" : v === false ? "non" : /^\d{4}-\d\d-\d\d$/.test(String(v)) ? fd(String(v)) : /^\d{4}-\d\d-\d\dT/.test(String(v)) ? fd(String(v).slice(0, 10)) : String(v).length > 80 ? String(v).slice(0, 80) + "…" : String(v);
-const lien = (a) => a.cible_id ? `<a href="#/${["todo", "projets", "pistes", "journal"].includes(a.cible_base) ? a.cible_base : "contacts"}/${esc(a.cible_id)}">${esc(a.cible_nom || "la fiche")}</a>` : esc(a.cible_nom || "");
+const lien = (a) => a.cible_id ? `<a href="#/${["todo", "projets", "pistes", "journal", "activites"].includes(a.cible_base) ? a.cible_base : "contacts"}/${esc(a.cible_id)}">${esc(a.cible_nom || "la fiche")}</a>` : esc(a.cible_nom || "");
 const diff = (a) => `<span class="ag-diff"><del>${esc(val(a.ancienne))}</del> ${ic("arrow", "ic-sm")} <ins>${esc(val(a.nouvelle))}</ins></span>`;
 
 /** Première ligne d'un livrable rangé dans Livrables (même règle que la fonction agent, edition.ts). */
@@ -240,6 +240,9 @@ function actionHTML(a) {
     quoi = `<b>${esc(a.propriete)}</b> de ${lien(a)}${rel ? ` : liens modifiés (${val(a.ancienne)} → ${val(a.nouvelle)})` : diff(a)}`;
   } else if (a.genre === "creer_tache") quoi = `Tâche créée : ${lien(a)}`;
   else if (a.genre === "creer_contact") quoi = `Contact créé : ${lien(a)}`;
+  // Activités planifiées (08/12/2026) : Annuler passe l'activité créée à Annulé, ou rouvre l'activité close.
+  else if (a.genre === "creer_activite") quoi = `Activité planifiée : ${lien(a)}${a.nouvelle?.echeance ? `, échéance ${esc(fd(a.nouvelle.echeance))}` : ""}`;
+  else if (a.genre === "clore_activite") quoi = `Activité ${lien(a)} passée à ${esc(val(a.nouvelle))}`;
   else if (a.genre === "creer_preparation") quoi = `Préparation créée au Journal : ${lien(a)}${a.nouvelle?.dateEvent ? `, ${esc(new Date(a.nouvelle.dateEvent).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h "))}` : ""}`;
   else if (a.genre === "corps") {
     const n = a.nouvelle || {};
@@ -260,7 +263,7 @@ function actionHTML(a) {
   const livrable = a.genre === "corps" && a.statut === "faite" && n0.op === "ajouter" && /livrables/i.test(a.propriete || "") && Array.isArray(n0.blocs) && n0.blocs.length
     && LIVRABLE.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, "")) && !/^\s*mail\b/i.test(String(n0.texte || "").replace(/^#+[^\n]*\n+/, ""));
   const modif = livrable ? `<button class="btn sm ghost" data-livrable-modifier="${esc(n0.page || a.cible_id)}" data-blocs="${esc(n0.blocs.join(","))}">${ic("pen", "ic-sm")}Modifier</button>` : "";
-  const btn = a.statut === "faite" && (["modifier", "creer_tache", "creer_contact", "creer_preparation", "relier", "corps"].includes(a.genre) || (a.genre === "ajouter_contexte" && n0.op === "ajouter"))
+  const btn = a.statut === "faite" && (["modifier", "creer_tache", "creer_contact", "creer_preparation", "relier", "corps", "creer_activite", "clore_activite"].includes(a.genre) || (a.genre === "ajouter_contexte" && n0.op === "ajouter"))
     ? `${modif}<button class="btn sm" data-ag-annuler="${a.id}" data-genre="${a.genre}">${ic("reset", "ic-sm")}Annuler</button>`
     : a.statut === "proposee" ? `<button class="btn sm pri" data-ag-appliquer="${a.id}">${ic("check", "ic-sm")}Appliquer</button>`
     : a.statut === "annulee" ? `<span class="chip">Annulée</span>` : a.statut === "appliquee" ? `<span class="chip c-good">Appliquée</span>`

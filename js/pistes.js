@@ -8,6 +8,7 @@ import { invalidateReseau, parcoursDans, reseauEtat, chargerReseau, formBox, par
 import { lignesHTML, bindLignes, liens, doublons, viaDe } from "./pipeline.js";
 import { estSourcing, etapesPipe, etapeParDefaut, groupeSourcing, bindSourcing, ligneMesure, SOURCING_COL } from "./sourcing.js";
 import { setTaskEtat } from "./todo.js";
+import { blocActivites } from "./activites.js";
 import { $, esc, ic, nrm, fd, due, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, fmtIcon, taSpan, chip, syncOf, syncSpan, staleBanner, initials, setNoteSaver, swapHTML } from "./ui.js";
 import { og } from "./origines.js";
 import { ppOpts, ppSel, ppTxt, ppLink, ppBtn, ppBand, saFold, nextLine } from "./props.js";
@@ -421,6 +422,7 @@ function renderDrawer() {
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
     ${o.gagne ? gagneBox(o, p) : ""}
     ${o.plan ? `<div class="banner info">${ic("flag", "ic-sm")}<div style="flex:1;min-width:0"><b>Planifier la prochaine action.</b> Une tâche TO DO liée à la piste est créée dans Notion, avec son intitulé et son échéance. Le texte libre de Notion n'est pas modifié.${planForm(p.id, S.busy.has("plan:" + p.id), "pf")}<div class="dact" style="margin-top:6px"><button class="btn sm" data-piact="plan-non">Fermer</button></div></div></div>` : ""}
+    ${blocActivites("piste", p.id, { liens: { contacts: p.contacts || [] } })}
     ${ficheTabs(secs, cur, "data-pisec")}
     <section class="cbody" aria-label="${SECS[cur]}">${body}</section>
     <p class="small muted" style="margin-top:14px">${o.synchro ? syncSpan(o.synchro, true) : "Lu dans Notion"}. Fiche modifiée dans Notion le ${esc(new Date(p.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}${og("pistes", "Modifié le")}.</p>`;

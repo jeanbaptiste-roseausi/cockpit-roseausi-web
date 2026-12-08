@@ -2,6 +2,7 @@
 // Adresses : #/contacts, #/contacts/<id>, #/todo, #/todo/<id>, #/todo/new, #/todo/new/<id du contact>,
 // #/contacts/new, #/contacts/new/piste/<id de la piste> (création d'un contact, 26/11/2026),
 // #/todo/new/projet/<id du projet>, #/todo/new/piste/<id de la piste> (lot 2, suite), #/projets, #/projets/<id>, #/pistes, #/pistes/<id> (lot 2), #/reseau/carte (Mises en lien),
+// #/activites, #/activites/<id> (activités planifiées, 08/12/2026),
 // #/journee (accueil), #/ensemble, #/journal, #/journal/<id> (lot 5a), #/a-traiter, #/reglages (lot 5b ; retour de Google
 // en ?google=<issue>#/reglages), #/echange/mail/<fil Gmail>, #/echange/rdv/<id>, #/echange/linkedin/<id> (08/12/2026).
 // Refonte Pistes, lot 4 (04/12/2026) : #/reseau sans mode, ou en mode Parcours (#/reseau/parcours), ouvre #/pistes
@@ -18,6 +19,7 @@ import { journalView, bindJournalEvents, bindJournalDrawerEvents } from "./journ
 import { aTraiterView, reglagesView, bindGoogleEvents, lireIssueGoogle } from "./google.js";
 import { bindMailEvents } from "./mail.js";
 import { echangeView, bindEchangesEvents } from "./echanges.js";
+import { activitesView, chargerListe as chargerActivites, nbEnRetard } from "./activites.js";
 import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
 import { miroirApi, todoApi, pistesApi, reseauApi } from "./api.js";
@@ -34,7 +36,8 @@ import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from
 // Lot 5b : À traiter (file unique, mails sans réponse compris, pas encore maquettée dans l'artefact) après Ma
 // journée, et Réglages (liaison Google) en dernier. L'entrée grisée « Mails » est retirée : les mails sont dans
 // À traiter, Ma journée, le Journal et la fiche Contact.
-const VIEWS = [journeeView, aTraiterView, ensembleView, pistesView, contactsView, journalView, projetsView, todoView, reglagesView];
+// Activités planifiées, lot A (08/12/2026) : écran Activités après À traiter (« Plus » sur téléphone).
+const VIEWS = [journeeView, aTraiterView, activitesView, ensembleView, pistesView, contactsView, journalView, projetsView, todoView, reglagesView];
 /** Vues atteignables par l'adresse : celles du menu, plus les Mises en lien et les fiches d'échange (#/echange/<canal>/<id>, 08/12/2026). */
 const ROUTES = [...VIEWS, reseauView, echangeView];
 const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
@@ -64,7 +67,8 @@ function navMobile() {
 //   Actions, rouge : tâches ouvertes dont l'échéance est passée (avant aujourd'hui, Paris) ;
 //   Pistes : relances dues. L'artefact les compte d'après la date libre « Date prochaine action » ; le cockpit
 //   applique la règle décidée le 26/11 (prochaine tâche TO DO liée échue), la même que le Pilotage.
-const BADGE = { todo: { n: null, crit: true }, pistes: { n: null, crit: false } };
+//   Activités, rouge (08/12/2026) : activités ouvertes dont l'échéance est passée.
+const BADGE = { todo: { n: null, crit: true }, pistes: { n: null, crit: false }, activites: { n: null, crit: true } };
 const badge = (v) => BADGE[v.id] ? `<span class="nbadge${BADGE[v.id].crit ? " crit" : ""}" data-badge="${v.id}" ${BADGE[v.id].n ? "" : "hidden"}>${BADGE[v.id].n || ""}</span>` : "";
 let badgesAt = 0;
 // Étapes en cours du parcours réseau (libellés sans emoji), comptées dans le badge Pistes.
@@ -78,17 +82,18 @@ async function refreshBadges(force = false) {
   if (!session || (!force && Date.now() - badgesAt < 60_000)) return;
   badgesAt = Date.now();
   const today = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
-  const [t, p, r] = await Promise.allSettled([todoApi.list(), pistesApi.list(), reseauApi.list()]);
+  const [t, p, r, a] = await Promise.allSettled([todoApi.list(), pistesApi.list(), reseauApi.list(), chargerActivites(true)]);
   if (t.status === "fulfilled") BADGE.todo.n = (t.value.tasks || []).filter((x) => x.etat !== "Terminé" && x.etat !== "Annulé" && x.echeance && x.echeance.slice(0, 10) < today).length;
   // Badge Pistes (04/12/2026) : relances dues des pistes, plus les personnes du parcours réseau en cours dont la
   // prochaine tâche TO DO a une échéance passée.
   const pers = r.status === "fulfilled" ? relancesReseau(r.value.contacts, today) : 0;
   if (p.status === "fulfilled") BADGE.pistes.n = (p.value.synthese?.relancesDues?.length ?? 0) + pers;
   else BADGE.pistes.n = r.status === "fulfilled" ? pers : null;
+  if (a.status === "fulfilled") BADGE.activites.n = nbEnRetard();
   for (const [id, b] of Object.entries(BADGE)) {
     document.querySelectorAll(`[data-badge="${id}"]`).forEach((el) => {
       el.hidden = !b.n; el.textContent = b.n || "";
-      el.title = id === "todo" ? `${b.n} action${b.n > 1 ? "s" : ""} en retard` : `${b.n} relance${b.n > 1 ? "s" : ""} due${b.n > 1 ? "s" : ""}`;
+      el.title = id === "todo" ? `${b.n} action${b.n > 1 ? "s" : ""} en retard` : id === "activites" ? `${b.n} activité${b.n > 1 ? "s" : ""} en retard` : `${b.n} relance${b.n > 1 ? "s" : ""} due${b.n > 1 ? "s" : ""}`;
     });
   }
 }

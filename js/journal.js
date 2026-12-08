@@ -13,6 +13,7 @@ import { attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, pre
 import { classeCouleur, couleurDe, retenirCouleurs } from "./couleurs.js";
 import { ppTxt, ppLink, ppBtn, ppBand, saFold } from "./props.js";
 import { setTaskEtat } from "./todo.js";
+import { blocActivites } from "./activites.js";
 import { $, esc, ic, nrm, fd, toast, toastUndo, setDrawerOwner, ownsDrawer, ficheTop, renderSide, sideHTML, ficheTabs, etatChip, taSpan, chip, syncOf, syncSpan, staleBanner, isDone } from "./ui.js";
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -442,6 +443,7 @@ function renderDrawer() {
         pi.length ? "" : ppBtn(`data-jsec="liens"`, "+ Piste", "pp-add dash", "Rattacher à une piste"),
         ...e.tags.map((t) => ppTxt(esc(t))),
       ])}</div></div>
+    ${blocActivites("echange", e.id)}
     ${ficheTabs([["synthese", SECS.synthese], ["cr", SECS.cr], ["actions", SECS.actions, acts.length], ["liens", SECS.liens]], cur, "data-jsec")}
     <section class="cbody" aria-label="${esc(SECS[cur])}"><h2 class="ch">${esc(SECS[cur])}</h2>${body}</section>
     <p class="small muted" style="margin-top:14px">${syncSpan(o.synchro, true)}.</p>`;

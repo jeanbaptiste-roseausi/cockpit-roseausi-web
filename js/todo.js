@@ -10,6 +10,7 @@ import { croixAnnuler } from "./annuler.js";
 import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
 import { preparerMessage } from "./agent.js";
 import { puceFraicheur } from "./fraicheur.js";
+import { blocActivites } from "./activites.js";
 import { $, esc, ic, nrm, fd, due, chip, toast, toastUndo, setDrawerOwner, ownsDrawer, etatChip, etatLabel, isDone, ficheTop, renderSide, sideHTML, ficheTabs, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML } from "./ui.js";
 
 const PROSPECTION_PROJECT = "3e6a08ac559780ccb74ce21b2d7e2bbb"; // projet « Prospection » (filtre du POC)
@@ -387,6 +388,7 @@ function renderDrawer() {
       <span class="ifmt">${ic("todo")}</span><div style="flex:1;min-width:0"><h1 class="${d ? "strike" : ""}">${esc(t.nom)}</h1>
       ${band(o, nameOfProj)}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
+    ${blocActivites("tache", t.id, { liens: { contacts: t.contacts || [], projets: t.projets || [], pistes: t.pistes || [] } })}
     ${ficheTabs([["synthese", SECS.synthese], ["detail", SECS.detail], ["modifier", SECS.modifier], ["liens", window.matchMedia("(max-width: 900px)").matches ? "Projet" : SECS.liens, t.projets.length + t.contacts.length]], cur, "data-tsec")}
     <section class="cbody" aria-label="${SECS[cur]}">${body}</section>`);
 }

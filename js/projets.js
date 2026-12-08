@@ -3,6 +3,7 @@
 import { boutonPreparer } from "./preparation.js";
 import { croixAnnuler } from "./annuler.js";
 import { projetsApi } from "./api.js";
+import { blocActivites } from "./activites.js";
 import { setTaskEtat } from "./todo.js";
 import { og } from "./origines.js";
 import { saFold, ppSel, ppOpts } from "./props.js";
@@ -135,6 +136,7 @@ function renderDrawer() {
       <h1>${esc(p.nom)}</h1>${p.nomComplet && p.nomComplet !== p.nom ? `<div class="sub">${esc(p.nomComplet)}</div>` : ""}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
     ${full && o.params ? paramForm(p, o) : ""}
+    ${blocActivites("projet", p.id)}
     ${p.motifMeteo ? `<div class="banner ${[...(p.meteo || " ")][0] === "🔴" ? "" : "info"}">${ic("alert", "ic-sm")}<span>${esc(p.motifMeteo)}</span></div>` : ""}
     ${full && p.meteoForceeJusquau ? `<div class="forcage"><span class="small muted">Météo forcée jusqu'au ${jjmm(p.meteoForceeJusquau)}, l'automate ne la réécrit pas avant.</span><button class="btn sm" type="button" data-prendre="1" ${o.rendre ? "disabled" : ""}>${o.rendre ? "Envoi…" : "Rendre la main à l'automate"}</button></div>` : ""}
     ${full ? meteoRegleHTML() : ""}

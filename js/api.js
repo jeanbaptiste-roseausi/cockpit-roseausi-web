@@ -218,6 +218,16 @@ export const miroirApi = {
   etat: () => call("miroir", "/etat"),
 };
 
+// Activités planifiées, lot A (08/12/2026) : rappels datés posés sur une fiche (base Notion « Activités »).
+export const activitesApi = {
+  /** q : { filtre: "echues,jour" } | { fiche: "<type>:<id>" } | { fil: "<id Gmail>" } ; rien : toutes les ouvertes. */
+  list: (q = {}) => { const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v)); return call("activites", p.toString() ? `?${p}` : ""); },
+  get: (id) => call("activites", `/${id}`),
+  create: (body) => call("activites", "", { method: "POST", body }),
+  patch: (id, body) => call("activites", `/${id}`, { method: "PATCH", body }),
+  verifier: (force = false) => call("activites", "/verifier-retours", { method: "POST", body: { force } }),
+};
+
 /** Index léger des projets (id, nom, état), partagé par les vues, chargé une fois. */
 let projetsIdx = null;
 export function projetsIndex() {

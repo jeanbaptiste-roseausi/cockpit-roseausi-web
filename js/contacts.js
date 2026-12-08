@@ -3,6 +3,7 @@
 import { boutonPreparer } from "./preparation.js";
 import { croixAnnuler } from "./annuler.js";
 import { contactsApi, todoApi, projetsIndex, pistesApi, reseauApi, googleApi } from "./api.js";
+import { blocActivites } from "./activites.js";
 import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, parcChip, taSpan, syncOf, syncSpan, staleBanner, natureChip, setNoteSaver , swapHTML, toastUndo, fmtIcon, initials } from "./ui.js";
 import { invalidateReseau, pLab, pCol, lab, toastLien } from "./reseau.js";
 import { jetonsHTML } from "./jetons.js";
@@ -265,6 +266,7 @@ function renderDrawer() {
     <div class="dh"><div class="dact">${acts}</div>${av(c, "lg")}<div style="flex:1;min-width:0"><h1>${esc(c.nom)}</h1><div class="sub">${esc(sub)}</div>
       ${band(o)}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
+    ${blocActivites("contact", c.id)}
     ${ficheTabs(secs, cur, "data-csec")}
     <section class="cbody" aria-label="${SECS[cur]}">${body}</section>`);
 }

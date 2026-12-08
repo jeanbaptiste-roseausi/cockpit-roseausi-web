@@ -1706,3 +1706,76 @@ details.meteo-regle > summary::-webkit-details-marker { display: none; }
 details.meteo-regle > summary::before { content: "▸"; display: inline-block; width: 1em; }
 details.meteo-regle[open] > summary::before { content: "▾"; }
 details.meteo-regle p { margin: 4px 0 6px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Activités planifiées, lot A (08/12/2026) : bloc des fiches, groupe de Ma journée, écran Activités, fiche légère.
+   En retard en rouge, aujourd'hui en orange, à venir en gris. Lisible à 375 px, sans défilement horizontal. */
+.actbloc { margin: 12px 0 14px; padding: 10px 14px; border: 1.5px solid var(--line); border-radius: var(--r-card); background: var(--surface); min-width: 0; }
+.actb-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.actb-h h3 { font-size: 15px; margin: 0; }
+.actb-h .btn { margin-left: auto; }
+.act-list { display: flex; flex-direction: column; min-width: 0; }
+.act-l { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 10px; padding: 8px 0 8px 10px; border-top: 1px solid var(--line); border-left: 3px solid var(--line); min-width: 0; }
+.act-list > .act-l:first-child { border-top: 0; }
+.act-l.g-echues { border-left-color: var(--alert); }
+.act-l.g-jour { border-left-color: var(--st-amber); }
+.act-l.g-avenir { border-left-color: var(--line-strong); }
+.act-l.g-clos { border-left-color: var(--line); opacity: .85; }
+.act-m { flex: 1 1 220px; min-width: 0; }
+.act-1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.act-t { font-weight: 700; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; min-width: 0; }
+.act-t:hover { text-decoration: underline; }
+.g-clos .act-t { text-decoration: line-through; color: var(--ink-muted); }
+.act-2 { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font-size: 13px; color: var(--ink-muted); min-width: 0; }
+.act-q { font-weight: 700; font-variant-numeric: tabular-nums; }
+.g-echues .act-q { color: var(--alert-strong); }
+.g-jour .act-q { color: var(--st-amber); }
+.g-avenir .act-q { color: var(--ink-muted); }
+.act-fi { color: var(--teal-strong); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; min-width: 0; }
+.act-fi:hover { text-decoration: underline; }
+.act-o { font-style: italic; }
+.act-r { font-size: 13px; color: var(--ink-muted); margin-top: 3px; overflow-wrap: anywhere; }
+.act-ty { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--r-chip); padding: 1px 9px; font-size: 12px; font-weight: 700; line-height: 19px; background: var(--teal-50); color: var(--teal-strong); white-space: nowrap; flex: none; }
+.act-ty[data-type="Relancer"] { background: var(--st-violet-bg); color: var(--st-violet); }
+.act-ty[data-type="Appeler"] { background: var(--st-blue-bg); color: var(--st-blue); }
+.act-ty[data-type="Rappel"] { background: var(--surface-alt); color: var(--ink-muted); }
+.act-g { display: flex; gap: 6px; flex-wrap: wrap; flex: none; }
+.act-g .btn.sm { padding: 4px 10px; }
+.act-rep { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; background: var(--teal-25); border-radius: var(--r-panel); }
+.act-rd { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-muted); flex-wrap: wrap; }
+.act-rd input { border: 1px solid var(--line); border-radius: var(--r-chip); padding: 4px 8px; font-size: 13px; background: var(--surface); max-width: 100%; }
+details.act-hist { margin-top: 6px; }
+details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5px; color: var(--teal-strong); min-height: 32px; display: flex; align-items: center; }
+.act-f { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px; background: var(--teal-25); border-radius: var(--r-panel); min-width: 0; }
+.act-fr { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.act-fr > label { font-size: 12.5px; font-weight: 700; color: var(--ink-muted); }
+.act-fr input, .act-fr textarea, .act-fr select { width: 100%; max-width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 14px; background: var(--surface); }
+.act-fr input[type="date"] { width: auto; min-width: 0; }
+.act-rac { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-rb, .act-c { appearance: none; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink-muted); border-radius: var(--r-chip); padding: 3px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.act-rb.on, .act-c.on { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
+.act-fl { margin: 0; overflow-wrap: anywhere; }
+.act-err { color: var(--alert-strong); font-weight: 700; font-size: 13px; margin: 0; }
+.act-fa { display: flex; gap: 8px; flex-wrap: wrap; }
+.actjour { margin-bottom: 12px; }
+.actjour .card-h .lnk { margin-left: auto; }
+.act-ecran { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.act-bar { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.act-s { width: 100%; max-width: 420px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--r-chip); padding: 8px 14px; font-size: 14px; background: var(--surface); }
+.act-cs { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-regle { margin: 0; overflow-wrap: anywhere; }
+.act-grps { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.act-grp.g-echues .card-h h2 { color: var(--alert-strong); }
+.act-grp.g-jour .card-h h2 { color: var(--st-amber); }
+.act-sec { margin-top: 14px; min-width: 0; }
+.act-sec h3 { font-size: 14px; margin: 0 0 6px; }
+.act-sec .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-chs { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.act-ch { display: flex; flex-direction: column; font-size: 13px; }
+.act-ch span { color: var(--ink-muted); }
+.act-note { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.act-solo { margin-top: 10px; }
+@media (max-width: 600px) {
+  .actbloc { padding: 8px 10px; }
+  .act-g { flex: 1 1 100%; }
+  .act-g .btn.sm { flex: 1 1 0; min-width: 0; padding: 5px 6px; }
+}

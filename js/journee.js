@@ -16,6 +16,7 @@ import { estFilGmail, ouvrirFicheMail } from "./mail.js";
 import { boutonRdv, chargerPrepas, suivrePrepas } from "./preparation.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip, etatChip } from "./ui.js";
 import { forceeChip } from "./meteo.js";
+import { chargerListe as chargerActivites, groupeJournee, suivreActivites, verifierRetours } from "./activites.js";
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -52,11 +53,11 @@ export const journeeView = {
   short: "Journée",
   icon: "home",
   // Santé des automates (01/12/2026) : lue à part, une ligne en tête seulement si un automate est à vérifier.
-  async mount(container) { jHost = container; renderJ(); chargerSante(); chargerPrepas(); await Promise.all([loadJ(!!J.data), loadB(!!J.b)]); },
+  async mount(container) { jHost = container; renderJ(); chargerSante(); chargerPrepas(); chargerActivites(true); verifierRetours(); await Promise.all([loadJ(!!J.data), loadB(!!J.b)]); },
   // Fiche mail (07/12/2026) : #/journee/<fil Gmail>, Ma journée reste dessous.
   open(id) { if (estFilGmail(id)) ouvrirFicheMail(id); },
   close() {},
-  reload: () => { loadJ(true); loadB(true, true); chargerSante(true); chargerPrepas(true); gread("agenda", googleApi.agenda, renderJ, { frais: true }); gread("a-traiter", googleApi.aTraiter, renderJ, { frais: true }); },
+  reload: () => { loadJ(true); loadB(true, true); chargerSante(true); chargerPrepas(true); chargerActivites(true); gread("agenda", googleApi.agenda, renderJ, { frais: true }); gread("a-traiter", googleApi.aTraiter, renderJ, { frais: true }); },
 };
 
 async function loadJ(silent = false) {
@@ -288,7 +289,7 @@ function renderJ() {
     <div class="dpnext"><span class="small muted">Prochain rendez-vous</span>${agSt ? `<b class="small">${ag.error ? (ag.error.code === "google_non_relie" ? "Google n'est pas relié" : "Agenda indisponible") : "Lecture de l'agenda…"}</b>` : prochain ? `<b>${esc(prochain.titre)}</b><span class="small">${esc(new Date(prochain.debut).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" }).replace(":", " h "))}${prochain.fiches[0] ? " · " + esc(prochain.fiches[0].nom) : ""}</span>${boutonRdv(prochain)}` : `<b class="small">Plus de rendez-vous aujourd'hui</b>`}</div>
     ${bb && bb.prochainRdv ? `<div class="dpnext"><span class="small muted">Prochain rendez-vous à préparer (brief)</span><b>${esc(bb.prochainRdv.length > 140 ? bb.prochainRdv.slice(0, 137) + "…" : bb.prochainRdv)}</b></div>` : ""}</section>
   <div class="daygrid">
-    <div class="daymain">${parts ? parts.main : todoMain}</div>
+    <div class="daymain">${groupeJournee()}${parts ? parts.main : todoMain}</div>
     <div class="dayside">${parts ? parts.side : todoSide}${googleSide}</div>
   </div>`;
 }
@@ -296,6 +297,8 @@ function renderJ() {
 suivreSante(() => { if (jHost?.isConnected) renderJ(); });
 // Préparer une réunion (04/12/2026) : les boutons des rendez-vous suivent les cartes Prépa connues.
 suivrePrepas(() => { if (jHost?.isConnected) renderJ(); });
+// Activités planifiées (08/12/2026) : groupe « Activités » en tête de la colonne principale, en retard et du jour.
+suivreActivites(() => { if (jHost?.isConnected) renderJ(); });
 
 // Croix « Annuler la tâche » (30/11/2026) : la journée et le brief sont relus, la ligne passe en « Annulée » ou sort.
 window.addEventListener("cockpit:tache-etat", () => {

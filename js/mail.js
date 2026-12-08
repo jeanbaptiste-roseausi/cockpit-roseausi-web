@@ -10,6 +10,7 @@ import { googleApi, todoApi } from "./api.js";
 import { $, esc, ic, fd, toast, toastUndo, setDrawerOwner, ownsDrawer, ficheTop, renderSide } from "./ui.js";
 import { confirmerArchive, ficheChip, gperime, masquerFil, remettreFil } from "./google.js";
 import { preparerReponse } from "./agent.js";
+import { blocActivites } from "./activites.js";
 
 /** Identifiant d'un fil Gmail (pas un UUID de fiche Notion). */
 export const FIL_GMAIL = /^[A-Za-z0-9_-]{6,64}$/;
@@ -60,6 +61,19 @@ function messageHTML(m, k, n) {
     <div class="mmsg-t">${m.texte ? esc(m.texte) : `<span class="muted">Message sans texte (pièce jointe ou image seulement).</span>`}</div></article>`;
 }
 
+/**
+ * Ce que la fiche mail sait pour une activité (08/12/2026) : contacts et pistes reconnus par leur adresse, le projet
+ * quand il est seul, le lien Gmail, et les noms des participants pour le résumé « Vérifier le retour de… ».
+ */
+function ctxActivites(d) {
+  const cs = d.contacts || [];
+  return {
+    liens: { contacts: d.suggestion?.contacts || [], pistes: cs.filter((c) => c.base === "pistes").map((c) => c.id), projets: d.suggestion?.projet ? [d.suggestion.projet.id] : [] },
+    lien: d.lien,
+    noms: (d.participants || []).map((p) => (p.contact && p.contact.base === "contacts" ? p.contact.nom : p.nom) || p.email).filter(Boolean),
+  };
+}
+
 function render() {
   if (!host || !ownsDrawer("mail")) return;
   ficheTop({ kind: "Mail", url: null, side: true });
@@ -94,6 +108,7 @@ function render() {
       <div class="sub">${n} message${n > 1 ? "s" : ""}${d.boite === "pc" ? " · fil Passerelles et Compétences" : ""}</div>
       <div class="chips mail-pers" style="margin-top:8px">${d.participants.map(personne).join("") || `<span class="chip dash">Aucun autre participant</span>`}</div></div></div>
     ${etats}
+    ${blocActivites("mail", d.id, ctxActivites(d))}
     <section class="mail-fil" aria-label="Messages du fil">${d.messages.map((m, k) => messageHTML(m, k, n)).join("")}</section>
     <p class="small muted" style="margin-top:14px">Lu dans Gmail à ${esc(hm(d.lu))}${d.cache ? " (cache de quelques minutes)" : ""}. Le texte n'est pas gardé dans le cockpit. Citations et signatures retirées. <button class="lnk" data-mact="relire">Relire</button></p>`;
 }
