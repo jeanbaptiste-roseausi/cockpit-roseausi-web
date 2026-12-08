@@ -1569,20 +1569,26 @@ button.ev { font: inherit; text-align: left; }
   .ag-img { width: 72px; height: 72px; }
 }
 
-/* Ma journée compacte sur téléphone (08/12/2026) : ni marque, ni titre, ni « Bonjour » ; Agent, Actualiser et
-   Déconnexion en petits boutons à droite de la ligne du brief (avec la date en petit) ; voyants en trois carrés
-   côte à côte, nombre et libellé court, couleur de niveau gardée. Détail et source : en title et dans la liste ouverte. */
+/* Ma journée compacte (08/12/2026). Tous écrans (précision du 08/12, 12 h 08) : ni marque, ni titre de la barre du
+   haut, ni « Bonjour » ni grande date ; la date passe en petit au début de la ligne du brief, les boutons de la barre du
+   haut (Agent ; Actualiser et Déconnexion sur téléphone) se posent à droite de cette ligne. Les autres écrans gardent
+   leur titre. Téléphone (640 px et moins) : petits boutons et voyants en trois carrés côte à côte, nombre et libellé
+   court, couleur de niveau gardée, détail et source en title et dans la liste ouverte. Ordinateur : voyants détaillés. */
 .hello-dm, .vy-list-d { display: none; }
+.main-col[data-vue="journee"] { position: relative; }
+.main-col[data-vue="journee"] > .top { position: absolute; top: 0; right: 0; margin: 0; min-height: 0; gap: 4px; z-index: 2; }
+.main-col[data-vue="journee"] > .top .mbrand, .main-col[data-vue="journee"] > .top h1 { display: none; }
+.main-col[data-vue="journee"] .hello h1, .main-col[data-vue="journee"] .hello .hello-d { display: none; }
+.main-col[data-vue="journee"] .hello { margin-bottom: 14px; min-height: 34px; }
+.main-col[data-vue="journee"] .hello .hello-b { padding-right: 120px; }
+.main-col[data-vue="journee"] .hello-dm { display: inline; font-weight: 700; color: var(--ink); }
+@media (max-width: 900px) { .main-col[data-vue="journee"] .hello .hello-b { padding-right: 180px; } }
 @media (max-width: 640px) {
-  .main-col[data-vue="journee"] { position: relative; }
-  .main-col[data-vue="journee"] > .top { position: absolute; top: 0; right: 0; margin: 0; min-height: 0; gap: 0; z-index: 2; }
-  .main-col[data-vue="journee"] > .top .mbrand, .main-col[data-vue="journee"] > .top h1 { display: none; }
+  .main-col[data-vue="journee"] > .top { gap: 0; }
   .main-col[data-vue="journee"] > .top .iconbtn, .main-col[data-vue="journee"] > .top .agbtn { width: 34px; height: 34px; }
   .main-col[data-vue="journee"] > .top .iconbtn .ic, .main-col[data-vue="journee"] > .top .agbtn .ic { width: 17px; height: 17px; }
-  .hello h1, .hello .hello-d { display: none; }
-  .hello { margin-bottom: 10px; min-height: 34px; }
-  .hello .hello-b { font-size: 13px; line-height: 1.45; color: var(--ink-muted); padding-right: 112px; }
-  .hello-dm { display: inline; font-weight: 700; color: var(--ink); }
+  .main-col[data-vue="journee"] .hello { margin-bottom: 10px; }
+  .main-col[data-vue="journee"] .hello .hello-b { font-size: 13px; line-height: 1.45; color: var(--ink-muted); padding-right: 112px; }
   .vy-list-d { display: block; margin-bottom: 2px; }
   .voyants { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
   .voyant, .voyant.vert { flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; min-height: 64px; text-align: center; }

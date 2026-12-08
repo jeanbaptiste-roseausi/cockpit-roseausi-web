@@ -218,7 +218,8 @@ function briefParts(b) {
 function renderJ() {
   if (!jHost) return;
   const now = new Date();
-  // Téléphone (08/12/2026) : « Bonjour » et la date en gros sont masqués, la date passe en petit dans la ligne du brief.
+  // Ma journée compacte (08/12/2026, ordinateur et téléphone) : « Bonjour » et la date en gros sont masqués (styles.css),
+  // la date passe en petit au début de la ligne du brief.
   const jour = `${JOURS[now.getDay()]} ${now.getDate()} ${MOIS[now.getMonth()]}`;
   const head = `<section class="hello"><h1>Bonjour Jean-Baptiste</h1><p class="small muted hello-d">${jour}</p>`;
   if (J.error) { jHost.innerHTML = head + `</section>${ligneSanteJournee()}<div class="banner">${ic("alert", "ic-sm")}<span>${esc(J.error)} <button class="lnk" data-act="reload">Réessayer</button></span></div>`; return; }
