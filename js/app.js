@@ -6,7 +6,7 @@
 // en ?google=<issue>#/reglages).
 // Refonte Pistes, lot 4 (04/12/2026) : #/reseau sans mode, ou en mode Parcours (#/reseau/parcours), ouvre #/pistes
 // en Lignes avec le filtre d'origine Réseau ; #/reseau/carte ouvre les Mises en lien ; #/reseau/<id> la fiche contact.
-import { onAuth, sendMagicLink, signOut, isAllowed, currentSession, consumeUrlTokens, connexionParLien } from "./session.js";
+import { onAuth, sendMagicLink, signOut, isAllowed, lireSession, sessionEnregistree, suivreReveil, consumeUrlTokens, connexionParLien } from "./session.js";
 import { enAppli, formulaireLien } from "./appli.js";
 import { contactsView, bindContactEvents, bindDrawerEvents, bindNewContactEvents } from "./contacts.js";
 import { todoView, bindTodoEvents, bindTodoDrawerEvents } from "./todo.js";
@@ -155,6 +155,21 @@ function loginScreen(msg = "", sent = false) {
   });
 }
 
+/**
+ * Réseau absent au démarrage alors qu'une session est enregistrée (session persistante, 08/12/2026) : pas d'écran de
+ * connexion. La session est gardée et le cockpit revient seul au retour du réseau ou au prochain passage au premier plan.
+ */
+function ecranReseau() {
+  if (session) return;
+  $("#drawer").classList.remove("on"); document.body.classList.remove("dr-open");
+  $("#app").innerHTML = `
+    <div class="login" data-ecran="reseau"><div class="login-card">
+      <div class="wm">RoseauSI</div><p class="muted" style="margin:6px 0 18px">Cockpit de pilotage</p>
+      <div class="banner info">${ic("alert", "ic-sm")}<span>Pas de réseau pour l'instant. Ta session est gardée : le cockpit revient dès que le réseau est là.</span></div>
+      <button class="btn pri" type="button" data-act="reprendre" style="margin-top:14px">${ic("refresh", "ic-sm")}Réessayer</button>
+    </div></div>`;
+}
+
 // Fil d'Ariane des fiches (ariane.js, 03/12/2026) : il remplace la pile ficheStack et le bouton Retour de l'en-tête.
 configurerAriane({ libelle: (id) => ROUTES.find((x) => x.id === id)?.label ?? id, fermer: () => closeDrawer() });
 
@@ -266,6 +281,7 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest("#morelist")) $("#morelist")?.setAttribute("hidden", "");
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "logout") signOut();
+  if (act === "reprendre") reprendre();
   if (act === "reload") actualiser();
   if (act === "close") closeDrawer();
   if (act === "agent") basculerAgent();
@@ -318,9 +334,31 @@ if (err) {
 // Lot 5b : issue du retour de Google (relié, refus, autre compte…), lue une fois puis retirée de l'adresse.
 lireIssueGoogle();
 
-onAuth((s) => { applySession(s); });
+// INITIAL_SESSION est ignoré : le démarrage ci-dessous lit la session lui-même. supabase-js l'émet à null quand le
+// renouvellement échoue faute de réseau, ce qui affichait l'écran de connexion alors que la session était gardée.
+onAuth((s, evt) => { if (evt !== "INITIAL_SESSION") applySession(s); });
+
+/**
+ * Lecture de la session (démarrage, retour du réseau, réveil de l'appli). Une session enregistrée qu'on ne peut pas
+ * renouveler faute de réseau donne l'écran Pas de réseau, jamais l'écran de connexion.
+ */
+let lecture = null;
+function reprendre(premiere = false) {
+  if (lecture || (!premiere && (session || !sessionEnregistree()))) return lecture;
+  // Renouvellement lent (supabase-js réessaie jusqu'à 30 s sans réseau) : l'écran Pas de réseau s'affiche tout de suite
+  // hors ligne, au bout de quelques secondes sinon.
+  const attente = sessionEnregistree() ? setTimeout(ecranReseau, navigator.onLine === false ? 0 : 4000) : null;
+  lecture = (premiere ? consumeUrlTokens().then((s) => (s ? { session: s } : lireSession())) : lireSession())
+    .then(({ session: s, reseau }) => {
+      if (s) return applySession(s);
+      if (reseau) return ecranReseau();
+      if (!premiere || !err) applySession(null);
+    })
+    .catch((e) => { pendingMsg = e.message; loginScreen(pendingMsg); })
+    .finally(() => { clearTimeout(attente); lecture = null; });
+  return lecture;
+}
+window.addEventListener("online", () => reprendre());
+suivreReveil(() => reprendre());
 // Lien d'invitation (jetons dans l'adresse) d'abord, sinon session déjà enregistrée.
-consumeUrlTokens()
-  .then((s) => s ?? currentSession())
-  .then((s) => { if (!err || s) applySession(s); })
-  .catch((e) => { pendingMsg = e.message; loginScreen(pendingMsg); });
+reprendre(true);

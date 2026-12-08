@@ -1,9 +1,38 @@
 // Appels aux Edge Functions avec le jeton de la session en cours.
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "../config.js";
-import { currentSession, signOut } from "./session.js";
+import { sessionPourAppel, renouvelerSession, deconnexionLocale } from "./session.js";
 
 export class ApiError extends Error {
   constructor(status, code, message, details) { super(message); this.status = status; this.code = code; this.details = details; }
+}
+
+const RESEAU = "Réseau indisponible, vérifie ta connexion.";
+
+/** Jeton de la session pour un appel (renouvelé d'abord s'il expire dans moins de 60 s). */
+async function jetonPourAppel() {
+  const { session, reseau } = await sessionPourAppel();
+  if (session) return session.access_token;
+  if (reseau) throw new ApiError(0, "network", RESEAU);
+  throw new ApiError(401, "no_session", "Connexion requise.");
+}
+
+/**
+ * Envoi avec rejeu sur 401 (session persistante, 08/12/2026) : le jeton refusé est renouvelé une fois (renouvellement
+ * partagé entre les appels parallèles), puis la requête est rejouée. La session n'est oubliée, localement, que si le
+ * serveur refuse le renouvellement ou si la requête rejouée est encore refusée. Une panne réseau ne déconnecte jamais.
+ */
+async function envoyer(envoi) {
+  let jeton = await jetonPourAppel();
+  let res;
+  try { res = await envoi(jeton); } catch { throw new ApiError(0, "network", RESEAU); }
+  if (res.status !== 401) return res;
+  const r = await renouvelerSession(jeton);
+  if (r.reseau) throw new ApiError(0, "network", RESEAU);
+  if (!r.session) { deconnexionLocale(); return res; }
+  jeton = r.session.access_token;
+  try { res = await envoi(jeton); } catch { throw new ApiError(0, "network", RESEAU); }
+  if (res.status === 401) deconnexionLocale();
+  return res;
 }
 
 // Le paramètre ?simuler (panne de Notion simulée, recette du lot M) a été retiré le 26/11/2026 :
@@ -11,27 +40,19 @@ export class ApiError extends Error {
 try { sessionStorage.removeItem("cockpit.simulation"); } catch { /* stockage indisponible */ }
 
 export async function call(fn, path = "", { method = "GET", body } = {}) {
-  const session = await currentSession();
-  if (!session) throw new ApiError(401, "no_session", "Connexion requise.");
-  let res;
-  try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${session.access_token}`,
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError(0, "network", "Réseau indisponible, vérifie ta connexion.");
-  }
+  const res = await envoyer((jeton) => fetch(`${SUPABASE_URL}/functions/v1/${fn}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${jeton}`,
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  }));
   let data = null;
   try { data = await res.json(); } catch { /* réponse vide */ }
   if (!res.ok) {
     const err = data?.error ?? {};
-    if (res.status === 401) await signOut();
     throw new ApiError(res.status, err.code ?? "http", err.message ?? `Erreur ${res.status}`, err.details);
   }
   return data;
@@ -43,24 +64,16 @@ export async function call(fn, path = "", { method = "GET", body } = {}) {
  * (ancienne version, demande de livrable, erreur de validation) est lue comme avant.
  */
 export async function callFlux(fn, path, body, onEtape) {
-  const session = await currentSession();
-  if (!session) throw new ApiError(401, "no_session", "Connexion requise.");
-  let res;
-  try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/${fn}${path}`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError(0, "network", "Réseau indisponible, vérifie ta connexion.");
-  }
+  const res = await envoyer((jeton) => fetch(`${SUPABASE_URL}/functions/v1/${fn}${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${jeton}`, apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" },
+    body: JSON.stringify(body),
+  }));
   if (!(res.headers.get("content-type") || "").includes("ndjson") || !res.body) {
     let data = null;
     try { data = await res.json(); } catch { /* réponse vide */ }
     if (!res.ok) {
       const err = data?.error ?? {};
-      if (res.status === 401) await signOut();
       throw new ApiError(res.status, err.code ?? "http", err.message ?? `Erreur ${res.status}`, err.details);
     }
     return data;

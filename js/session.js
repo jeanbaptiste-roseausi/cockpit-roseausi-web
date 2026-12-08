@@ -81,8 +81,110 @@ function otpMessage(error) {
 }
 
 export async function currentSession() {
-  const { data } = await supabase.auth.getSession();
-  return data.session;
+  return (await lireSession()).session;
+}
+
+// Session persistante sur téléphone (08/12/2026). Sur iPhone, iOS gèle l'appli en arrière-plan : le renouvellement
+// automatique de supabase-js ne tourne plus et le jeton d'accès (1 h) expire. Au retour, un 401 ou une panne réseau ne
+// doit plus jamais faire perdre la session : on renouvelle, on rejoue, et on ne déconnecte (localement) que si le
+// serveur refuse le renouvellement.
+
+/** Échec réseau de supabase-js (renouvellement impossible faute de réseau, session gardée). */
+const erreurReseau = (e) => e?.name === "AuthRetryableFetchError";
+
+/** Une session est-elle enregistrée dans ce navigateur (clé sb-…-auth-token), même non renouvelable pour l'instant ? */
+export function sessionEnregistree() {
+  try {
+    const v = JSON.parse(localStorage.getItem(supabase.auth.storageKey) || "null");
+    return !!(v && (v.refresh_token || v.currentSession?.refresh_token));
+  } catch { return false; }
+}
+
+/**
+ * Session en cours, et la raison de son absence : { session, reseau }. reseau vaut true quand une session est
+ * enregistrée mais que son renouvellement a échoué faute de réseau : il ne faut pas afficher l'écran de connexion.
+ */
+export async function lireSession() {
+  let r;
+  try { r = await supabase.auth.getSession(); }
+  catch (e) { return { session: null, reseau: erreurReseau(e) && sessionEnregistree() }; }
+  const session = r.data?.session ?? null;
+  if (session) return { session, reseau: false };
+  return { session: null, reseau: (erreurReseau(r.error) || navigator.onLine === false) && sessionEnregistree() };
+}
+
+/** Résultat du renouvellement en cours, partagé par tous les appels qui le demandent en même temps. */
+let renouvellement = null;
+
+/**
+ * Renouvelle la session une seule fois pour tous les appels en attente. Rend { session } si le serveur a donné un
+ * nouveau jeton, { reseau: true } si le réseau a manqué (session gardée), { refus: true } si le serveur a refusé
+ * (session révoquée, utilisateur supprimé, jeton de renouvellement invalide).
+ * jetonUtilise : jeton refusé par la fonction ; s'il a déjà été remplacé (un autre appel a renouvelé), on rend la
+ * session à jour sans renouveler une seconde fois.
+ */
+export function renouvelerSession(jetonUtilise = null) {
+  if (renouvellement) return renouvellement;
+  renouvellement = (async () => {
+    if (jetonUtilise) {
+      const { session, reseau } = await lireSession();
+      if (reseau) return { reseau: true };
+      if (!session) return { refus: true };
+      if (session.access_token !== jetonUtilise) return { session };
+    }
+    let r;
+    try { r = await supabase.auth.refreshSession(); }
+    catch (e) { return erreurReseau(e) ? { reseau: true } : { refus: true }; }
+    if (r.data?.session) return { session: r.data.session };
+    if (erreurReseau(r.error)) return { reseau: true };
+    return { refus: true };
+  })().finally(() => { renouvellement = null; });
+  return renouvellement;
+}
+
+/**
+ * Session prête pour un appel : le jeton est renouvelé d'abord s'il expire dans moins de 60 s. Rend
+ * { session } ou { reseau: true } ou { session: null } (pas de session).
+ */
+export async function sessionPourAppel() {
+  const lu = await lireSession();
+  if (!lu.session) return lu;
+  const reste = (lu.session.expires_at ?? Infinity) * 1000 - Date.now();
+  if (reste >= 60_000) return lu;
+  const r = await renouvelerSession();
+  if (r.session) return { session: r.session, reseau: false };
+  return { session: null, reseau: !!r.reseau };
+}
+
+/**
+ * Déconnexion forcée (session devenue invalide côté serveur) : locale seulement. Aucun appel au serveur, la session
+ * n'est pas révoquée (elle l'est déjà, ou le serveur l'a refusée) ; le navigateur l'oublie et la page est prévenue.
+ */
+export function deconnexionLocale() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("sb-")) localStorage.removeItem(k);
+  } catch { /* stockage indisponible */ }
+  authListeners.forEach((cb) => cb(null, "SIGNED_OUT"));
+}
+
+/**
+ * Réveil de l'appli : Supabase recommande de piloter soi-même le renouvellement automatique là où les minuteurs
+ * sont gelés (appli installée sur iPhone). Il reprend quand la page redevient visible (visibilitychange, pageshow) et
+ * s'arrête quand elle est cachée.
+ */
+export function suivreReveil(auReveil) {
+  const auto = (marche) => {
+    try { (marche ? supabase.auth.startAutoRefresh?.() : supabase.auth.stopAutoRefresh?.())?.catch?.(() => { /* reprise au prochain réveil */ }); }
+    catch { /* idem */ }
+  };
+  const reveil = () => {
+    if (document.visibilityState === "hidden") return;
+    auto(true);
+    auReveil?.();
+  };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") auto(false); else reveil(); });
+  window.addEventListener("pageshow", reveil);
+  if (document.visibilityState !== "hidden") auto(true);
 }
 
 // Écouteurs de session, prévenus aussi quand la déconnexion est forcée côté page.
@@ -93,6 +195,7 @@ const authListeners = new Set();
  * enregistrée ne peut plus être rafraîchie (session révoquée ou expirée côté serveur) : il
  * renvoie une erreur sans rien effacer, et la page reste bloquée sur « Session expirée ».
  * Dans ce cas on efface nous-mêmes la session du navigateur et on prévient la page.
+ * Réservée au bouton Se déconnecter et à l'adresse non autorisée : elle révoque la session côté serveur.
  */
 export async function signOut() {
   try {
@@ -103,10 +206,11 @@ export async function signOut() {
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith("sb-")) localStorage.removeItem(k);
   } catch { /* stockage indisponible */ }
-  authListeners.forEach((cb) => cb(null));
+  authListeners.forEach((cb) => cb(null, "SIGNED_OUT"));
 }
 
+/** cb(session, évènement) : évènement de supabase-js (INITIAL_SESSION, SIGNED_IN, TOKEN_REFRESHED, SIGNED_OUT…). */
 export const onAuth = (cb) => {
   authListeners.add(cb);
-  return supabase.auth.onAuthStateChange((_evt, session) => cb(session));
+  return supabase.auth.onAuthStateChange((evt, session) => cb(session, evt));
 };
