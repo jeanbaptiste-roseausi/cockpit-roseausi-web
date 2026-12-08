@@ -5,6 +5,7 @@
 // L'origine suit la description des propriétés dans Notion (« tenue par l'agent », « écrite chaque nuit par… »,
 // « les agents la lisent et n'y écrivent jamais »). Correspondance champ par champ : README, « Pastilles d'origine ».
 import { esc, ic } from "./ui.js";
+import { meteoRegleTexte } from "./meteo.js";
 
 export const KINDS = {
   toi: ["Toi", "Tenu à jour par toi"],
@@ -39,8 +40,8 @@ export const ORIGINES = {
     blocDeduit: ["calc", false, "Déduit du type d'action et de l'état"],
   },
   projets: {
-    "Nom": ["toi", true], "État": ["toi", true], "Météo": ["agent", true, "Écrite chaque nuit par Contexte projets, ou par l'agent de la fiche"],
-    "Motif météo": ["agent", true, "Écrit chaque nuit, ou par l'agent de la fiche"], "Prochain jalon": ["toi", true], "Date prochain jalon": ["toi", true],
+    "Nom": ["toi", true], "État": ["toi", true], "Météo": ["agent", true, `Écrite chaque nuit par Contexte projets, ou forcée jusqu'à une date depuis la fiche ou par l'agent. ${meteoRegleTexte()}`],
+    "Motif météo": ["agent", true, "Écrit chaque nuit, ou avec la météo forcée"], "Prochain jalon": ["toi", true], "Date prochain jalon": ["toi", true],
     "Mes notes": ["toi", true, "Zone libre, les agents n'y écrivent jamais"], "Synthèse agent": ["agent", false, "Tenue par l'agent de la fiche"],
     "Consommé (%)": ["agent", false, "Écrit chaque lundi par Budget missions"], "Heures consommées": ["agent", false, "Toggl, chaque lundi"],
     "Heures vendues": ["agent", false, "Jours vendus × 8, sinon Toggl"], "Jours du mois": ["agent", false, "Écrits chaque lundi"],

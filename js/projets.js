@@ -8,6 +8,7 @@ import { og } from "./origines.js";
 import { saFold, ppSel, ppOpts } from "./props.js";
 import { COULEURS, PALETTE, pastille, retenirCouleurs } from "./couleurs.js";
 import { puceFraicheur } from "./fraicheur.js";
+import { forceeChip, jjmm, meteoRegleHTML, METEO_AUTOMATE, METEO_FORCAGE } from "./meteo.js";
 import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, fmtIcon, taSpan, syncOf, syncSpan, staleBanner, setNoteSaver , swapHTML, toastUndo } from "./ui.js";
 
 const S = { items: null, etats: [], options: null, thHide: {}, thNone: false, thSel: null, regles: null, loading: false, error: null, fetchedAt: null, synchro: null, f: { v: "En cours", q: "" }, open: null };
@@ -81,7 +82,7 @@ function render() {
 function card(p) {
   const b = p.budget;
   return `<a class="prj ${p.budget.niveau === "crit" ? "crit" : ""}" href="#/projets/${p.id}">
-    <div class="chips">${meteoChip(p.meteo)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${p.horsPerimetre ? `<span class="chip st-attente">${p.horsPerimetre} hors périmètre</span>` : ""}</div>
+    <div class="chips">${meteoChip(p.meteo)}${forceeChip(p.meteoForceeJusquau, true)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${p.horsPerimetre ? `<span class="chip st-attente">${p.horsPerimetre} hors périmètre</span>` : ""}</div>
     <h3>${pastille(p.couleur, `Couleur du projet : ${p.couleur}`)} ${esc(p.nom)}</h3>
     ${p.motifMeteo ? `<p class="mot clamp2">${esc(p.motifMeteo)}</p>` : ""}
     ${b.consommePct != null ? `<div><div class="stats" style="margin-bottom:5px"><span>Budget consommé <b class="${b.niveau === "crit" ? "neg" : b.niveau === "warn" ? "warn" : ""}">${pct(b.consommePct)}</b></span></div>${gauge(b)}</div>` : `<p class="small muted">Budget consommé : absent dans Notion</p>`}
@@ -130,11 +131,13 @@ function renderDrawer() {
         ${full && S.options ? `<button class="btn sm" data-pparam="1" aria-expanded="${o.params ? "true" : "false"}">${ic("note", "ic-sm")}Paramètres</button>` : ""}
         ${full ? (p.contexte ? `<a class="btn sm" href="${esc(p.contexte.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Page Contexte</a>` : `<span class="chip dash">Pas de page Contexte</span>`) : ""}
       </div>
-      <div style="flex:1;min-width:0"><div class="chips" style="margin-bottom:8px">${meteoChip(p.meteo)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${couleurChip(p, o)}${puceFraicheur("projet", p.id)}</div>
+      <div style="flex:1;min-width:0"><div class="chips" style="margin-bottom:8px">${meteoChip(p.meteo)}${forceeChip(p.meteoForceeJusquau)}${etatChip(p.etat, true)}${p.regulier ? `<span class="chip">Récurrent</span>` : ""}${sleepChip(p)}${couleurChip(p, o)}${puceFraicheur("projet", p.id)}</div>
       <h1>${esc(p.nom)}</h1>${p.nomComplet && p.nomComplet !== p.nom ? `<div class="sub">${esc(p.nomComplet)}</div>` : ""}</div></div>
     ${o.error ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(o.error)}</span></div>` : ""}
     ${full && o.params ? paramForm(p, o) : ""}
     ${p.motifMeteo ? `<div class="banner ${[...(p.meteo || " ")][0] === "🔴" ? "" : "info"}">${ic("alert", "ic-sm")}<span>${esc(p.motifMeteo)}</span></div>` : ""}
+    ${full && p.meteoForceeJusquau ? `<div class="forcage"><span class="small muted">Météo forcée jusqu'au ${jjmm(p.meteoForceeJusquau)}, l'automate ne la réécrit pas avant.</span><button class="btn sm" type="button" data-prendre="1" ${o.rendre ? "disabled" : ""}>${o.rendre ? "Envoi…" : "Rendre la main à l'automate"}</button></div>` : ""}
+    ${full ? meteoRegleHTML() : ""}
     ${full ? saFold(p.syntheseAgent) : ""}
     <div class="pkpis four">
       <div class="pk"><span>Budget consommé</span><b class="${b.niveau === "crit" ? "neg" : b.niveau === "warn" ? "warn" : ""}">${b.consommePct != null ? pct(b.consommePct) : "–"}</b><small>${budgetHint(b)}</small>${gauge(b)}</div>
@@ -310,22 +313,31 @@ async function setState(s) {
 const canEdit = (n) => (S.options?.modifiables || []).includes(n);
 const PTEXTES = ["Motif météo", "Prochain jalon", "Mes notes"];
 
+/** Aujourd'hui plus n jours, AAAA-MM-JJ (heure locale de l'appareil). */
+const dansJours = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const FORCAGE_FICHE_J = 14;
+/** Valeur d'un champ du formulaire : saisie en cours (o.pform), sinon valeur de Notion. */
+const pval = (o, v, n) => o.pform && n in o.pform ? o.pform[n] : n === "Date prochain jalon" ? String(v[n] || "").slice(0, 10) : String(v[n] ?? "");
+/** La météo ou son motif ont changé : le champ « Jusqu'au » apparaît. */
+const meteoTouchee = (o, v) => ["Météo", "Motif météo"].some((n) => pval(o, v, n).trim() !== String(v[n] ?? "").trim());
+
 function paramForm(p, o) {
   const v = p.parametres || {};
   const busy = o.saving;
   const locked = (n) => p.textesModifiables && p.textesModifiables[n] === false;
   const txt = (n, id, lab, rows) => !canEdit(n) ? "" : locked(n)
     ? `<div class="fld wide"><span class="lb">${lab}</span><p class="notes">${esc(v[n] || "")}</p><span class="small muted">Mise en forme dans Notion : à modifier dans Notion.</span></div>`
-    : `<div class="fld wide"><label for="${id}">${lab}${og("projets", n)}</label><textarea id="${id}" data-param="${esc(n)}" rows="${rows}" maxlength="10000">${esc(v[n] || "")}</textarea></div>`;
+    : `<div class="fld wide"><label for="${id}">${lab}${og("projets", n)}</label><textarea id="${id}" data-param="${esc(n)}" rows="${rows}" maxlength="10000">${esc(pval(o, v, n))}</textarea></div>`;
   const meteo = S.options?.meteo || [];
   return `<form class="form paramform" id="pp-form" onsubmit="return false">
     <h2 class="wide" style="margin:0">Paramètres du projet</h2>
-    ${canEdit("Nom") ? `<div class="fld wide"><label for="pp-n">Nom dans Notion${og("projets", "Nom")}</label><input id="pp-n" data-param="Nom" value="${esc(v["Nom"] || "")}" required autocomplete="off"></div>` : ""}
-    ${canEdit("Météo") ? `<div class="fld"><label for="pp-m">Météo${og("projets", "Météo")}</label><select id="pp-m" data-param="Météo"><option value="">Non renseignée</option>${(meteo.includes(v["Météo"]) || !v["Météo"] ? meteo : [v["Météo"], ...meteo]).map((x) => `<option ${x === v["Météo"] ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>` : ""}
-    ${canEdit("Date prochain jalon") ? `<div class="fld"><label for="pp-dj">Date du jalon${og("projets", "Date prochain jalon")}</label><input id="pp-dj" type="date" data-param="Date prochain jalon" value="${esc(String(v["Date prochain jalon"] || "").slice(0, 10))}"></div>` : ""}
+    ${canEdit("Nom") ? `<div class="fld wide"><label for="pp-n">Nom dans Notion${og("projets", "Nom")}</label><input id="pp-n" data-param="Nom" value="${esc(pval(o, v, "Nom"))}" required autocomplete="off"></div>` : ""}
+    ${canEdit("Météo") ? `<div class="fld"><label for="pp-m">Météo${og("projets", "Météo")}</label><select id="pp-m" data-param="Météo"><option value="">Non renseignée</option>${(meteo.includes(v["Météo"]) || !v["Météo"] ? meteo : [v["Météo"], ...meteo]).map((x) => `<option ${x === pval(o, v, "Météo") ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>` : ""}
+    ${canEdit("Météo") ? `<div class="fld" id="pp-jq-w" ${meteoTouchee(o, v) ? "" : "hidden"}><label for="pp-jq">Jusqu'au</label><input id="pp-jq" type="date" min="${dansJours(0)}" value="${esc(o.pform?.jusquau ?? dansJours(FORCAGE_FICHE_J))}"><span class="small muted">L'automate ne touche pas la météo avant cette date.</span></div>` : ""}
+    ${canEdit("Date prochain jalon") ? `<div class="fld"><label for="pp-dj">Date du jalon${og("projets", "Date prochain jalon")}</label><input id="pp-dj" type="date" data-param="Date prochain jalon" value="${esc(pval(o, v, "Date prochain jalon"))}"></div>` : ""}
     ${txt("Motif météo", "pp-motif", "Motif de la météo", 2)}
     ${txt("Prochain jalon", "pp-jal", "Prochain jalon", 2)}
-    <p class="small muted wide">La météo et son motif sont aussi écrits par un automate (chaque nuit) : il peut les remplacer à son prochain passage. Heures par jour et TJ cible n'existent pas dans Notion. La couleur du projet se choisit dans la bande sous le titre.</p>
+    <p class="small muted wide">${esc(`Météo ${METEO_AUTOMATE[0].toLowerCase()}${METEO_AUTOMATE.slice(1)} ${METEO_FORCAGE} Le motif est obligatoire. Heures par jour et TJ cible n'existent pas dans Notion. La couleur du projet se choisit dans la bande sous le titre.`)}</p>
     <div class="mfoot wide"><button class="btn sm" type="button" data-pparam="0">Fermer</button><button class="btn sm pri" type="button" data-psave="1" ${busy ? "disabled" : ""}>${busy ? "Enregistrement…" : "Enregistrer dans Notion"}</button></div>
   </form>`;
 }
@@ -343,16 +355,53 @@ async function saveParams() {
     changes[n] = val || null;
     if (PTEXTES.includes(n)) avant[n] = v[n] ?? "";
   }
-  if (!Object.keys(changes).length) { o.params = false; renderDrawer(); return; }
+  // Météo ou motif changés (08/12/2026) : météo forcée jusqu'à la date choisie, comme l'outil forcer_meteo de l'agent.
+  let force = null;
+  if ("Météo" in changes || "Motif météo" in changes) {
+    const meteo = ("Météo" in changes ? changes["Météo"] : v["Météo"]) || "";
+    const motif = ("Motif météo" in changes ? changes["Motif météo"] : String(v["Motif météo"] ?? "").trim()) || "";
+    const jusquau = $("#pp-jq", drawerHost)?.value || "";
+    if (!meteo) { toast("Choisis une météo pour la forcer.", "err"); return; }
+    if (!motif) { toast("Le motif est obligatoire quand la météo change.", "err"); $("#pp-motif", drawerHost)?.focus(); return; }
+    if (!jusquau) { toast("Choisis la date « Jusqu'au ».", "err"); return; }
+    if (jusquau < dansJours(0)) { toast("La date « Jusqu'au » est passée.", "err"); return; }
+    force = { meteo, motif, jusquau, ...("Motif météo" in avant ? { avant: avant["Motif météo"] } : {}) };
+    delete changes["Météo"]; delete changes["Motif météo"]; delete avant["Motif météo"];
+  }
+  if (!Object.keys(changes).length && !force) { o.params = false; o.pform = null; renderDrawer(); return; }
   o.saving = true; renderDrawer();
   try {
-    await applyUpdate(changes, avant);
-    o.params = false;
-    toast("Paramètres enregistrés dans Notion.");
+    if (Object.keys(changes).length) await applyUpdate(changes, avant);
+    if (force) { const r = await applyMeteo(() => projetsApi.forcerMeteo(o.id, force)); toast(r?.message || "Météo forcée."); }
+    else toast("Paramètres enregistrés dans Notion.");
+    o.params = false; o.pform = null;
   } catch (e) {
     toast(e.message, "err");
-    if (e.code === "conflit" || e.code === "mise_en_forme") { o.saving = false; openProjet(o.id); return; }
+    if (e.code === "conflit" || e.code === "mise_en_forme") { o.saving = false; o.pform = null; openProjet(o.id); return; }
   } finally { o.saving = false; renderDrawer(); render(); }
+}
+
+/** Rendre la main à l'automate : ligne au Journal de l'agent, Météo et Motif inchangés. */
+async function rendreMain() {
+  const o = S.open;
+  if (!o || o.rendre) return;
+  o.rendre = true; renderDrawer();
+  try {
+    const r = await applyMeteo(() => projetsApi.rendreMeteo(o.id));
+    toast(r?.message || "Météo rendue à l'automate. Il la recalcule la nuit prochaine.");
+  } catch (e) { toast(e.message, "err"); }
+  finally { o.rendre = false; renderDrawer(); render(); }
+}
+
+/** Réponse des routes météo (fiche recomposée), reportée sur la fiche ouverte et sa carte. */
+async function applyMeteo(appel) {
+  const o = S.open;
+  const r = await appel();
+  if (S.open !== o) return r;
+  o.p = r.projet; o.fetchedAt = r.fetchedAt; o.synchro = syncOf(r);
+  if (r.options) S.options = r.options;
+  if (S.items) { const i = S.items.findIndex((x) => x.id === o.id); if (i >= 0) { const { tachesListe, echanges, interlocuteurs, opportunitesListe, themesListe, timeline, contexte, ...card } = r.projet; S.items[i] = { ...S.items[i], ...card }; } }
+  return r;
 }
 
 /** Écrit dans Notion par la fonction projets, puis recompose la fiche et la carte. */
@@ -450,14 +499,27 @@ export function bindProjetsDrawerEvents(root) {
     const c = e.target.closest("[data-pdone]");
     if (c) { e.preventDefault(); toggleTask(c.dataset.pdone); return; }
     const pp = e.target.closest("[data-pparam]");
-    if (pp && S.open) { S.open.params = pp.dataset.pparam === "1" && !S.open.params; renderDrawer(); if (S.open.params) setTimeout(() => $("#pp-n")?.focus(), 30); return; }
+    if (pp && S.open) { S.open.params = pp.dataset.pparam === "1" && !S.open.params; S.open.pform = null; renderDrawer(); if (S.open.params) setTimeout(() => $("#pp-n")?.focus(), 30); return; }
     if (e.target.closest("[data-psave]")) { saveParams(); return; }
+    if (e.target.closest("[data-prendre]")) { rendreMain(); return; }
     const tg = e.target.closest("[data-thtog]");
     if (tg) { S.thHide[tg.dataset.thtog] = !S.thHide[tg.dataset.thtog]; renderDrawer(); return; }
     const ts = e.target.closest("[data-thsel]");
     if (ts) { S.thSel = ts.dataset.thsel && S.thSel !== ts.dataset.thsel ? ts.dataset.thsel : null; renderDrawer(); }
   });
+  // Paramètres : la saisie est gardée (o.pform) et « Jusqu'au » paraît dès que la météo ou son motif change.
+  const suivre = (e) => {
+    if (!ownsDrawer("projets") || !S.open?.p || !e.target.closest?.("#pp-form")) return;
+    const o = S.open, t = e.target;
+    o.pform = o.pform || {};
+    if (t.dataset.param) o.pform[t.dataset.param] = t.value;
+    else if (t.id === "pp-jq") o.pform.jusquau = t.value;
+    const w = $("#pp-jq-w", drawerHost);
+    if (w) w.hidden = !meteoTouchee(o, o.p.parametres || {});
+  };
+  root.addEventListener("input", suivre);
   root.addEventListener("change", (e) => {
+    suivre(e);
     if (!ownsDrawer("projets")) return;
     if (e.target.dataset?.thnone) { S.thNone = e.target.checked; renderDrawer(); }
     if (e.target.dataset?.pcouleur) choisirCouleur(e.target.value);

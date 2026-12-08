@@ -141,6 +141,9 @@ export const projetsApi = {
   update: (id, changes, avant) => call("projets", `/${id}`, { method: "PATCH", body: { changes, ...(avant ? { avant } : {}) } }),
   // Couleurs des projets (07/12/2026) : celles qui manquent sont attribuées et écrites dans Notion, puis toutes rendues.
   couleurs: () => call("projets", "/couleurs", { method: "POST", body: {} }),
+  // Météo forcée jusqu'à une date, et rendue à l'automate (08/12/2026).
+  forcerMeteo: (id, body) => call("projets", `/${id}/meteo`, { method: "POST", body }),
+  rendreMeteo: (id) => call("projets", `/${id}/meteo/rendre`, { method: "POST", body: {} }),
 };
 
 // Lot 2 : pistes (base Pistes/Opportunités) et réseau (parcours et mises en lien, base Contacts).

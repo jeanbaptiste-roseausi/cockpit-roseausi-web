@@ -1695,3 +1695,14 @@ button.ev { font: inherit; text-align: left; }
   .tf-gq { min-height: 36px; font-size: 16px; }
   .bar .tf-btn { min-height: 36px; }
 }
+/* Météo forcée d'un projet (08/12/2026) : puce, ligne « Rendre la main à l'automate », règle repliable. */
+.chip.forcee { background: var(--st-violet-bg); border-color: var(--st-violet-bg); color: var(--st-violet); }
+.forcage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0 0; }
+.forcage .small { flex: 1 1 200px; min-width: 0; }
+.paramform .fld[hidden] { display: none; }
+details.meteo-regle { margin: 8px 0 0; font-size: 13.5px; min-width: 0; }
+details.meteo-regle > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; min-height: 36px; font-weight: 700; color: var(--teal-strong); -webkit-tap-highlight-color: transparent; }
+details.meteo-regle > summary::-webkit-details-marker { display: none; }
+details.meteo-regle > summary::before { content: "▸"; display: inline-block; width: 1em; }
+details.meteo-regle[open] > summary::before { content: "▾"; }
+details.meteo-regle p { margin: 4px 0 6px; line-height: 1.45; overflow-wrap: anywhere; }

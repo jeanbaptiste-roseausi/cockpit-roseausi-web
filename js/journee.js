@@ -15,6 +15,7 @@ import { gread, gstate, gsrc, rdvRow, filRow, jourLabel, agendasNonLus } from ".
 import { estFilGmail, ouvrirFicheMail } from "./mail.js";
 import { boutonRdv, chargerPrepas, suivrePrepas } from "./preparation.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip, etatChip } from "./ui.js";
+import { forceeChip } from "./meteo.js";
 
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -97,7 +98,7 @@ const miniTask = (d, t) => { const x = croixAnnuler(t); const r = miniTaskRow(d,
 // Ligne cliquable sans lien englobant (30/11/2026) : ses pastilles de projet et de piste sont des liens, et un lien
 // dans un lien casse la ligne. Le titre est le lien, le reste de la ligne ouvre la tâche (data-rowhref).
 const miniTaskRow = (d, t) => `<div class="row" data-rowhref="#/todo/${t.id}"><div class="rm"><div class="rt"><a class="ttl" href="#/todo/${t.id}">${esc(t.nom)}</a></div><div class="chips" style="margin-top:4px">${prioChip(t)}${pjChip(d, t.projets)}${piChip(d, t.pistes)}${taSpan(t.typeAction)}</div></div><div class="rr">${t.echeance ? `<span class="due ${t.echeance < d.date ? "late" : t.echeance === d.date ? "today" : ""}">${t.echeance === d.date ? "Aujourd'hui" : esc(fd(t.echeance))}</span>` : `<span class="small muted">Sans échéance</span>`}</div></div>`;
-const miniMission = (m) => `<a class="row" href="#/projets/${m.id}"><div class="rm"><div class="rt">${esc(m.nom)}</div><div class="rs">${m.meteo ? esc(lab(m.meteo)) : "Météo non renseignée"}</div></div><div class="rr"><b class="${m.niveau === "crit" ? "neg" : ""}">${Math.round((m.consomme ?? 0) * 100)} %</b></div></a>`;
+const miniMission = (m) => `<a class="row" href="#/projets/${m.id}"><div class="rm"><div class="rt">${esc(m.nom)}</div><div class="rs">${m.meteo ? esc(lab(m.meteo)) : "Météo non renseignée"}${m.meteoForceeJusquau ? " · forcée" : ""}</div></div><div class="rr"><b class="${m.niveau === "crit" ? "neg" : ""}">${Math.round((m.consomme ?? 0) * 100)} %</b></div></a>`;
 
 // Libellés courts des voyants, carrés compacts du téléphone (08/12/2026).
 const VY_COURT = { "comptes-rendus": "CR", "actions-retard": "Actions", budget: "Budget" };
@@ -424,7 +425,7 @@ function renderE() {
       ${d.actionsTotal > d.actions.length ? `<a class="lnk" href="#/journee">Voir les ${d.actionsTotal - d.actions.length} autres dans Ma journée</a>` : ""}</section>
     <section class="card"><div class="card-h"><h2>Météo des missions</h2><a class="lnk" href="#/projets">Projets</a></div>
       <p class="small muted" style="margin-bottom:6px">${esc(d.regles.meteo)}</p>
-      <div class="list">${d.meteo.map((m) => `<a class="row" href="#/projets/${m.id}"><div class="rm"><div class="rt">${esc(m.nom)}</div><div class="rs clamp2">${esc(m.motif || "")}</div></div><div class="rr">${meteoChip(m.meteo)}${m.dateJalon ? `<span class="due">Jalon ${esc(fd(m.dateJalon))}</span>` : ""}</div></a>`).join("") || `<p class="empty">Aucune mission en cours avec une météo.</p>`}</div></section>
+      <div class="list">${d.meteo.map((m) => `<a class="row" href="#/projets/${m.id}"><div class="rm"><div class="rt">${esc(m.nom)}</div><div class="rs clamp2">${esc(m.motif || "")}</div></div><div class="rr">${meteoChip(m.meteo)}${forceeChip(m.meteoForceeJusquau, true)}${m.dateJalon ? `<span class="due">Jalon ${esc(fd(m.dateJalon))}</span>` : ""}</div></a>`).join("") || `<p class="empty">Aucune mission en cours avec une météo.</p>`}</div></section>
     <section class="card"><div class="card-h"><h2>Dernières interactions</h2><a class="lnk" href="#/journal">Journal</a></div>
       <div class="list">${d.interactions.map((e) => interRow(e, d)).join("") || `<p class="empty">Aucune interaction.</p>`}</div></section>
     <section class="card"><div class="card-h"><h2>Pistes prioritaires sans nouvelles</h2><span class="count">${d.sansNouvellesTotal ?? d.sansNouvelles.length}</span></div>
