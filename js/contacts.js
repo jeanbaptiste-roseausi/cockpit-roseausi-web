@@ -6,7 +6,7 @@ import { contactsApi, todoApi, projetsIndex, pistesApi, reseauApi, googleApi } f
 import { $, esc, ic, av, nrm, fd, due, chip, toast, setDrawerOwner, ownsDrawer, etatChip, isDone, ficheTop, renderSide, sideHTML, ficheTabs, parcChip, taSpan, syncOf, syncSpan, staleBanner, natureChip, setNoteSaver , swapHTML, toastUndo, fmtIcon, initials } from "./ui.js";
 import { invalidateReseau, pLab, pCol, lab, toastLien } from "./reseau.js";
 import { jetonsHTML } from "./jetons.js";
-import { contenuHTML, bindContenu } from "./contenu.js";
+import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
 import { gread, gstate, gsrc, filRow } from "./google.js";
 import { og } from "./origines.js";
 import { ppOpts, ppSel, ppTxt, ppLink, ppBand, saFold, nextLine } from "./props.js";
@@ -188,7 +188,7 @@ async function openContact(id) {
 // Artefact « Pilotage RoseauSI » 1795698879-79f6, dContact : en-tête « + Échange », « Mise en lien », « Piste »,
 // « Action », puis nom, organisation et nature ; onglets Synthèse, Parcours réseau, Échanges, Mails, Pistes,
 // Actions, Mises en lien (Membres pour une organisation ou un réseau), Fiche, Mémoire.
-const SECS = { synthese: "Synthèse", parcours: "Parcours réseau", echanges: "Échanges", mails: "Mails", pistes: "Pistes", taches: "Actions", liens: "Mises en lien", membres: "Membres", fiche: "Fiche", memoire: "Mémoire" };
+const SECS = { synthese: "Synthèse", parcours: "Parcours réseau", echanges: "Échanges", mails: "Mails", pistes: "Pistes", taches: "Actions", liens: "Mises en lien", membres: "Membres", fiche: "Fiche", memoire: "Détail" }; // Détail : ex-Mémoire (08/12/2026), clé « memoire » gardée
 const ME_ID = "3dea08ac-5597-811f-b68d-ca88babc6dd9"; // « moi, réseau perso » (fonction reseau)
 const isPerson = (c) => !c?.type || c.type === "Personne";
 const nidC = (x) => String(x || "").replace(/-/g, "").toLowerCase();
@@ -231,6 +231,7 @@ function renderDrawer() {
     return;
   }
   const secs = secsOf(c, o);
+  if (o.sec === "detail") o.sec = "memoire"; // nouvelle clé de l'onglet Détail (08/12/2026), même onglet
   const cur = secs.some((x) => x[0] === o.sec) ? o.sec : "synthese";
   if (cur === "memoire" && o.memoire === undefined) loadMemoire(o);
   // En-tête de l'artefact : + Échange (lot 6, pas encore porté), Mise en lien (personne), Piste, Action.
@@ -460,8 +461,9 @@ function membresSec(c) {
   return m.length ? `<div class="list">${m.map(row).join("")}</div>` : `<p class="empty">Aucune personne rattachée.</p>`;
 }
 
-// ---- Mémoire : corps de la page Notion du contact (artefact, pageInline), en lecture seule ----
+// ---- Détail (ex-Mémoire) : corps de la page Notion du contact (artefact, pageInline), modifiable au clic (08/12/2026) ----
 async function loadMemoire(o, frais = false) {
+  if (frais) oublierBlocs(o.id);
   o.memoire = null; o.memErr = null;
   try { const r = await contactsApi.memoire(o.id, frais); if (S.open === o) o.memoire = r; }
   catch (e) { if (S.open === o) { o.memoire = false; o.memErr = e.message; } }
@@ -469,8 +471,8 @@ async function loadMemoire(o, frais = false) {
 }
 function memoireSec(o) {
   const c = o.contact;
-  return `<p class="small muted" style="margin:0 0 8px">Corps de la page Notion du contact (lecture seule) : ce qu'on y a noté et ce que les agents y écrivent. <button class="lnk" data-cpact="memoire-frais">Relire dans Notion</button></p>
-    ${contenuHTML(o.memoire || null, { entree: o.id, url: c.url, erreur: o.memoire === false ? (o.memErr || "Notion n'a pas répondu.") : null, vide: "Rien dans la page Notion de ce contact.", src: "contacts" })}`;
+  return `<p class="small muted dtl-h" style="margin:0 0 8px">Corps de la page Notion du contact : ce qu'on y a noté et ce que les agents y écrivent. Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion. ${c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> ` : ""}<button class="lnk" data-cpact="memoire-frais">Relire dans Notion</button></p>
+    ${contenuHTML(o.memoire || null, { entree: o.id, url: c.url, erreur: o.memoire === false ? (o.memErr || "Notion n'a pas répondu.") : null, vide: "Rien dans la page Notion de ce contact.", src: "contacts", edit: true })}`;
 }
 
 // ---- Carte des mises en lien (artefact, egoSVG) ----
@@ -725,8 +727,10 @@ export function bindDrawerEvents(root) {
     else if (a === "moi") relier(o, ME_ID, o.id);
     else if (a === "memoire-frais") loadMemoire(o, true);
   });
-  // Mémoire : bascules et sous-pages lues à l'ouverture (même rendu que le compte rendu du Journal).
-  bindContenu(root, () => { if (ownsDrawer("contacts") && S.open?.sec === "memoire") renderDrawer(); }, "contacts");
+  // Détail (ex-Mémoire) : bascules et sous-pages lues à l'ouverture (même rendu que le compte rendu du Journal),
+  // passages modifiables au clic (08/12/2026).
+  bindContenu(root, () => { if (ownsDrawer("contacts") && S.open?.sec === "memoire") renderDrawer(); }, "contacts",
+    { relire: (id) => { if (ownsDrawer("contacts") && S.open?.id === id) loadMemoire(S.open, true); } });
   root.addEventListener("input", (e) => {
     if (!ownsDrawer("contacts") || !S.open || (e.target.id !== "cp-plan-n" && e.target.id !== "cp-plan-d")) return;
     S.open.planDraft = { nom: $("#cp-plan-n", root)?.value ?? "", ech: $("#cp-plan-d", root)?.value ?? "" };

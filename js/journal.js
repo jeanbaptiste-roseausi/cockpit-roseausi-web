@@ -404,7 +404,8 @@ async function lireInitiatives() {
   if (S.open === o) renderDrawer();
 }
 
-const SECS = { synthese: "Synthèse", cr: "Compte rendu", actions: "Actions issues", liens: "Projet et initiative" };
+// Détail : ex-Compte rendu (08/12/2026), clé « cr » gardée (« detail » y mène aussi).
+const SECS = { synthese: "Synthèse", cr: "Détail", actions: "Actions issues", liens: "Projet et initiative" };
 
 function renderDrawer() {
   const o = S.open;
@@ -422,6 +423,7 @@ function renderDrawer() {
   const when = `${fd(e.date)}${/T/.test(e.date) ? " à " + dt.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", " h ") : ""}`;
   const pj = e.projets.map((id) => ({ id, nom: e.projetsNoms[id] })), pi = e.pistes.map((id) => ({ id, nom: e.pistesNoms[id] }));
   const acts = o.actions || [];
+  if (o.sec === "detail" || !SECS[o.sec]) o.sec = o.sec === "detail" ? "cr" : "synthese";
   const cur = o.sec;
   if (cur === "liens") lireInitiatives();
   const body = { synthese: () => synthese(o, e, pj, pi, acts, when), cr: () => compteRendu(o, e), actions: () => actions(o, e, acts), liens: () => liens(o, e, pj, pi) }[cur]();
@@ -514,11 +516,16 @@ function synthese(o, e, pj, pi, acts, when) {
     ${saFold(e.syntheseAgent)}`;
 }
 
+// Onglet Détail (ex-Compte rendu, 08/12/2026) : corps de la page, modifiable au clic. Une carte Prépa pas encore tenue
+// reste en lecture ici : sa préparation se rédige dans la Synthèse (preparation.js, enregistrement explicite).
 function compteRendu(o, e) {
   const c = o.contenu;
   const lu = c?.lu_le ? new Date(c.lu_le).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", " h ") : null;
-  return `${crHTML(o, e)}
-    <p class="small muted" style="margin-top:14px">${c ? `Lu dans Notion à ${esc(lu)}${c.suivies?.length ? `, dans ${c.suivies.length > 1 ? "les sous-pages" : "la sous-page"} ${c.suivies.map((x) => `« ${esc(x.titre)} »`).join(", ")}` : ""}. ` : ""}Le compte rendu se modifie dans Notion.
+  const edit = !e.prepaNonTenue;
+  const sous = c?.suivies?.length;
+  return `<p class="small muted dtl-h">${edit && !sous ? "Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion." : e.prepaNonTenue ? "La préparation se modifie dans la Synthèse, le reste dans Notion." : "Corps lu dans une sous-page, il se modifie dans Notion."} <a href="${esc(e.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a></p>
+    ${contenuHTML(o.contenu, { entree: o.id, url: e.url, erreur: o.cErr, edit })}
+    <p class="small muted" style="margin-top:14px">${c ? `Lu dans Notion à ${esc(lu)}${sous ? `, dans ${c.suivies.length > 1 ? "les sous-pages" : "la sous-page"} ${c.suivies.map((x) => `« ${esc(x.titre)} »`).join(", ")}` : ""}. ` : ""}
       <button class="lnk" data-jact="relire">Relire dans Notion</button> · <a href="${esc(e.url)}" target="_blank" rel="noopener">Ouvrir la page</a></p>`;
 }
 
@@ -662,7 +669,8 @@ export function bindJournalDrawerEvents(root) {
     const th = e.target.closest?.("[data-jth]");
     if (th && ownsDrawer("journal") && S.open) choisirInitiative(th.value);
   });
-  bindContenu(root, () => { if (ownsDrawer("journal")) renderDrawer(); });
+  bindContenu(root, () => { if (ownsDrawer("journal")) renderDrawer(); }, "journal",
+    { relire: (id) => { if (ownsDrawer("journal") && S.open?.id === id) { S.open.contenu = null; renderDrawer(); lireContenu(id, true); } } });
   // Texte de préparation : gardé à la frappe, enregistré seulement sur « Enregistrer ».
   root.addEventListener("input", (e) => {
     const x = e.target.closest?.("[data-jprep]");

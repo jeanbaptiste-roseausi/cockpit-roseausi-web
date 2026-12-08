@@ -136,6 +136,16 @@ export const pistesApi = {
   // Création (26/11/2026) : pistes proches d'abord, puis création confirmée.
   doublons: (nom, contacts = []) => call("pistes", `/doublons?nom=${encodeURIComponent(nom)}&contacts=${encodeURIComponent(contacts.join(","))}`),
   create: (values, { confirmerDoublon = false, parcours = true } = {}) => call("pistes", "", { method: "POST", body: { values, confirmerDoublon, parcours } }),
+  // Onglet Détail (08/12/2026) : corps de la page Notion de la piste.
+  detail: (id, frais = false) => call("pistes", `/${id}/detail${frais ? "?frais=1" : ""}`),
+  detailBloc: (id, bloc) => call("pistes", `/${id}/detail/${bloc}`),
+};
+
+// Onglet Détail modifiable au clic (08/12/2026) : mêmes routes dans les fonctions todo, contacts, pistes et journal.
+export const detailApi = {
+  modifier: (fn, id, bloc, body) => call(fn, `/${id}/detail/bloc/${bloc}`, { method: "PATCH", body }),
+  ligne: (fn, id, body) => call(fn, `/${id}/detail/ligne`, { method: "POST", body }),
+  annuler: (fn, id, body) => call(fn, `/${id}/detail/annuler`, { method: "POST", body }),
 };
 
 export const reseauApi = {

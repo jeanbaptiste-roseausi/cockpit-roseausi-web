@@ -11,6 +11,7 @@ import { $, esc, ic, nrm, fd, due, toast, toastUndo, setDrawerOwner, ownsDrawer,
 import { og } from "./origines.js";
 import { ppOpts, ppSel, ppTxt, ppLink, ppBtn, ppBand, saFold, nextLine } from "./props.js";
 import { jetonsHTML } from "./jetons.js";
+import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
 
 const S = {
   items: null, etapes: [], origines: [], issues: [], synthese: null, regles: null, pn: {}, cn: {},
@@ -333,7 +334,8 @@ async function withBusy(key, fn) {
 
 // ---------------- Fiche ----------------
 
-const SECS = { synthese: "Synthèse", suivi: "Suivi", echanges: "Échanges", actions: "Actions", contacts: "Contacts", reperes: "Repères" };
+// Détail (08/12/2026) : corps de la page Notion de la piste, modifiable au clic (contenu.js), comme pour une tâche.
+const SECS = { synthese: "Synthèse", detail: "Détail", suivi: "Suivi", echanges: "Échanges", actions: "Actions", contacts: "Contacts", reperes: "Repères" };
 
 async function openPiste(id) {
   const fromList = byId(id);
@@ -367,10 +369,11 @@ function renderDrawer() {
   const full = !p.partial, iss = lab(p.issue), won = iss === "Gagné";
   const tasks = full ? (p.taches || []).map((t) => o.done.get(t.id) || t) : [];
   const open = tasks.filter((t) => !isDone(t));
-  const cur = o.sec;
-  const secs = [["synthese", SECS.synthese], ["suivi", SECS.suivi], ["echanges", SECS.echanges, full && p.echanges ? p.echanges.length : null], ["actions", SECS.actions, full && p.taches ? open.length : null], ["contacts", SECS.contacts, p.contacts.length], ["reperes", SECS.reperes]];
+  const cur = SECS[o.sec] ? o.sec : "synthese";
+  const secs = [["synthese", SECS.synthese], ["detail", SECS.detail], ["suivi", SECS.suivi], ["echanges", SECS.echanges, full && p.echanges ? p.echanges.length : null], ["actions", SECS.actions, full && p.taches ? open.length : null], ["contacts", SECS.contacts, p.contacts.length], ["reperes", SECS.reperes]];
   const body = !full && cur !== "synthese" ? `<p class="empty">Chargement…</p>` : {
     synthese: () => synthese(o, p, open),
+    detail: () => detailSec(o, p),
     suivi: () => suivi(o, p),
     echanges: () => echanges(p, 400),
     actions: () => p.taches == null ? `<p class="empty">Tâches non lues : le miroir TO DO n'est pas prêt.</p>` : tasks.length ? `<div class="list">${tasks.map((t) => taskRow(t, S.busy.has("t:" + t.id))).join("")}</div>` : `<p class="empty">Aucune tâche liée.</p>`,
@@ -392,6 +395,23 @@ function renderDrawer() {
     ${ficheTabs(secs, cur, "data-pisec")}
     <section class="cbody" aria-label="${SECS[cur]}">${body}</section>
     <p class="small muted" style="margin-top:14px">${o.synchro ? syncSpan(o.synchro, true) : "Lu dans Notion"}. Fiche modifiée dans Notion le ${esc(new Date(p.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}${og("pistes", "Modifié le")}.</p>`;
+}
+
+// ---------------- Détail (08/12/2026) ----------------
+// Corps de la page Notion de la piste, lu à l'ouverture de l'onglet (cache court côté serveur), modifiable au clic.
+async function loadDetail(o, frais = false) {
+  if (frais) oublierBlocs(o.id);
+  o.detail = null; o.detailErr = null;
+  if (S.open === o && o.sec === "detail") renderDrawer();
+  try { const r = await pistesApi.detail(o.id, frais); if (S.open === o) o.detail = r; }
+  catch (e) { if (S.open === o) { o.detail = false; o.detailErr = e.message; } }
+  if (S.open === o && o.sec === "detail") renderDrawer();
+}
+function detailSec(o, p) {
+  if (o.detail === undefined) { o.detail = null; setTimeout(() => { if (S.open === o) loadDetail(o); }, 0); }
+  const url = p.url || `https://www.notion.so/${String(o.id).replace(/-/g, "")}`;
+  return `<p class="small muted dtl-h">Corps de la page Notion de la piste. Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-piact="detail-frais">${ic("refresh", "ic-sm")}Relire</button></p>
+    ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette piste.", src: "pistes", edit: true })}`;
 }
 
 // ---------------- Nouvelle piste (26/11/2026) ----------------
@@ -765,6 +785,9 @@ export function bindPistesEvents(root) {
 }
 
 export function bindPistesDrawerEvents(root) {
+  // Détail (08/12/2026) : bascules lues à l'ouverture, passages modifiables au clic.
+  bindContenu(root, () => { if (ownsDrawer("pistes") && S.open?.sec === "detail") renderDrawer(); }, "pistes",
+    { relire: (id) => { if (ownsDrawer("pistes") && S.open?.id === id) loadDetail(S.open, true); } });
   // Nouvelle piste : champs lus à la saisie, pistes proches cherchées quand le nom change.
   const newOpen = () => ownsDrawer("pistes") && S.open?.isNew ? S.open : null;
   root.addEventListener("input", (e) => {
@@ -796,6 +819,7 @@ export function bindPistesDrawerEvents(root) {
     if (sec) { o.sec = sec.dataset.pisec; if (o.sec === "contacts") loadContacts(); renderDrawer(); root.scrollTop = 0; return; }
     const a = e.target.closest("[data-piact]")?.dataset.piact;
     if (a === "gagne") { o.gagne = true; renderDrawer(); return; }
+    if (a === "detail-frais") { loadDetail(o, true); return; }
     if (a === "plan") { o.plan = true; renderDrawer(); setTimeout(() => drawerHost?.querySelector(`#pf-n-${CSS.escape(o.id)}`)?.focus(), 0); return; }
     if (a === "plan-non") { o.plan = false; renderDrawer(); return; }
     const pg = e.target.closest("[data-plgo]");

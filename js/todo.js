@@ -289,7 +289,8 @@ function renderDrawer() {
 }
 
 // Onglet Détail (30/11/2026) : corps de la page Notion de la tâche (Brief, État actuel, Décisions, Livrables, Journal
-// de l'agent, brouillon…), rendu comme le compte rendu d'un échange, lu à l'ouverture de l'onglet. Lecture seule.
+// de l'agent, brouillon…), rendu comme le compte rendu d'un échange, lu à l'ouverture de l'onglet. Modifiable au clic
+// depuis le 08/12/2026 (texte simple et ajout de lignes, contenu.js).
 async function loadDetail(o, frais = false, garder = false) {
   if (frais) oublierBlocs(o.id);
   o.detailVieux = false;
@@ -304,8 +305,8 @@ function detailSec(o) {
   const t = o.task;
   if (o.detail === undefined || o.detailVieux) setTimeout(() => { if (S.open === o && (o.detail === undefined || o.detailVieux)) loadDetail(o, false, !!o.detail); }, 0);
   const url = t?.url || `https://www.notion.so/${nid(o.id)}`;
-  return `<p class="small muted dtl-h">Corps de la page Notion de la tâche, en lecture seule. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-tdetail="frais">${ic("refresh", "ic-sm")}Relire</button></p>
-    ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette tâche.", src: "todo", apres: boutonsLivrables(o) })}`;
+  return `<p class="small muted dtl-h">Corps de la page Notion de la tâche. Clique sur un passage de texte pour le modifier, le reste se modifie dans Notion. <a href="${esc(url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a> <button class="lnk" data-tdetail="frais">${ic("refresh", "ic-sm")}Relire</button></p>
+    ${contenuHTML(o.detail || null, { entree: o.id, url, erreur: o.detail === false ? (o.detailErr || "Notion n'a pas répondu.") : null, vide: "Rien dans le corps de la page Notion de cette tâche.", src: "todo", apres: boutonsLivrables(o), edit: true })}`;
 }
 
 // Éditeur (30/11/2026) : un bouton Modifier sous la première ligne de chaque livrable de la section Livrables
@@ -646,7 +647,8 @@ export function bindTodoDrawerEvents(root) {
     if (el.dataset?.tprop) { saveField(el); return; }
     if (el.dataset?.tini) { const v = el.value; saving(THEME_REL, () => update(S.open.id, { [THEME_REL]: { set: v ? [v] : [] } }, v ? "Initiative enregistrée dans Notion." : "Initiative retirée dans Notion.")); return; }
   });
-  bindContenu(root, () => { if (ownsDrawer("todo") && S.open?.sec === "detail") renderDrawer(); }, "todo");
+  bindContenu(root, () => { if (ownsDrawer("todo") && S.open?.sec === "detail") renderDrawer(); }, "todo",
+    { relire: (id) => { if (ownsDrawer("todo") && S.open?.id === id) loadDetail(S.open, true); } });
   root.addEventListener("submit", (e) => {
     if (e.target.id === "tn-form") { e.preventDefault(); submitNew(e.target); }
   });
