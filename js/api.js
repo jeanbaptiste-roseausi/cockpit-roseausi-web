@@ -28,10 +28,10 @@ async function envoyer(envoi) {
   if (res.status !== 401) return res;
   const r = await renouvelerSession(jeton);
   if (r.reseau) throw new ApiError(0, "network", RESEAU);
-  if (!r.session) { deconnexionLocale(); return res; }
+  if (!r.session) { deconnexionLocale("renouvellement refusé"); return res; }
   jeton = r.session.access_token;
   try { res = await envoi(jeton); } catch { throw new ApiError(0, "network", RESEAU); }
-  if (res.status === 401) deconnexionLocale();
+  if (res.status === 401) deconnexionLocale("requête rejouée refusée");
   return res;
 }
 

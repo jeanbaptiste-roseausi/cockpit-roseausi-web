@@ -12,16 +12,70 @@ const urlTokens = hash.get("access_token") && hash.get("refresh_token")
   : null;
 if (urlTokens) history.replaceState(null, "", location.pathname + location.search);
 
+// Session gardée malgré un ancien lien de connexion (09/12/2026). Sur Android, l'appli installée est relancée (ou
+// restaurée depuis les applis récentes) sur l'adresse d'origine du lien magique, avec ?code=… déjà consommé.
+// supabase-js (detectSessionInUrl) tentait l'échange, le serveur répondait flow_state_not_found, et supabase-js
+// effaçait alors la session valide enregistrée. Le code est donc lu ici, retiré tout de suite de l'adresse, et
+// traité par consumeUrlTokens() : ignoré si une session est enregistrée, échangé une seule fois sinon.
+const query = new URLSearchParams(location.search);
+const urlCode = query.get("code");
+if (query.has("code")) {
+  query.delete("code");
+  const q = query.toString();
+  history.replaceState(history.state, "", location.pathname + (q ? `?${q}` : "") + location.hash);
+}
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
+  auth: { flowType: "pkce", detectSessionInUrl: false, persistSession: true, autoRefreshToken: true },
 });
 
-/** Ouvre la session à partir des jetons d'un lien d'invitation, s'il y en avait. */
+// Chrome (Android) peut vider le stockage d'une appli installée quand la place manque : on demande un stockage
+// persistant, sans attendre ni rien bloquer.
+try { navigator.storage?.persist?.()?.catch?.(() => { /* refus sans conséquence */ }); } catch { /* idem */ }
+
+/** Derniers codes de lien déjà tentés (clé hors préfixe sb-, gardée à la déconnexion) : jamais retentés. */
+const CLE_CODES = "cockpit-codes-tentes";
+const codesTentes = () => {
+  try { const v = JSON.parse(localStorage.getItem(CLE_CODES) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+};
+const noterCode = (code, garder = true) => {
+  try {
+    const l = codesTentes().filter((c) => c !== code);
+    if (garder) l.push(code);
+    localStorage.setItem(CLE_CODES, JSON.stringify(l.slice(-20)));
+  } catch { /* stockage indisponible */ }
+};
+
+/**
+ * Efface la clé code_verifier de supabase-js après une connexion réussie : aucun échange de code ne peut plus être
+ * retenté avec elle.
+ */
+function effacerVerifieur() {
+  try { localStorage.removeItem(`${supabase.auth.storageKey}-code-verifier`); } catch { /* stockage indisponible */ }
+}
+
+/**
+ * Ouvre la session à partir de l'adresse de lancement : jetons d'un lien d'invitation, ou ?code= d'un lien magique.
+ * Un code n'est échangé que sans session enregistrée et s'il n'a jamais été tenté ; un échec ne touche à rien.
+ */
 export async function consumeUrlTokens() {
-  if (!urlTokens) return null;
-  const { data, error } = await supabase.auth.setSession(urlTokens);
-  if (error) throw new Error("Lien d'invitation invalide ou expiré.");
-  return data.session;
+  if (urlTokens) {
+    const { data, error } = await supabase.auth.setSession(urlTokens);
+    if (error) throw new Error("Lien d'invitation invalide ou expiré.");
+    effacerVerifieur();
+    return data.session;
+  }
+  if (!urlCode || sessionEnregistree() || codesTentes().includes(urlCode)) return null;
+  noterCode(urlCode);
+  let r;
+  try { r = await supabase.auth.exchangeCodeForSession(urlCode); }
+  catch (e) { r = { error: e }; }
+  if (r.data?.session) { effacerVerifieur(); return r.data.session; }
+  if (erreurReseau(r.error)) {
+    noterCode(urlCode, false); // code jamais parvenu au serveur : il pourra être tenté au prochain lancement
+    throw new Error("Pas de réseau pour ouvrir le lien de connexion : réessaie dès que le réseau est là.");
+  }
+  throw new Error("Ce lien a expiré ou a déjà servi, demande un nouveau lien.");
 }
 
 /**
@@ -59,6 +113,7 @@ export async function connexionParLien(lien) {
   const type = u.searchParams.get("type") === "invite" ? "invite" : "magiclink";
   const { data, error } = await supabase.auth.verifyOtp({ token_hash: u.searchParams.get("token"), type });
   if (error) throw new Error(/expired|invalid/i.test(error.message || "") ? "Ce lien a expiré ou a déjà servi : demande un nouveau lien." : "Connexion impossible : " + error.message);
+  effacerVerifieur();
   return data.session;
 }
 
@@ -160,7 +215,8 @@ export async function sessionPourAppel() {
  * Déconnexion forcée (session devenue invalide côté serveur) : locale seulement. Aucun appel au serveur, la session
  * n'est pas révoquée (elle l'est déjà, ou le serveur l'a refusée) ; le navigateur l'oublie et la page est prévenue.
  */
-export function deconnexionLocale() {
+export function deconnexionLocale(raison = "renouvellement refusé") {
+  noterPerte(raison);
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith("sb-")) localStorage.removeItem(k);
   } catch { /* stockage indisponible */ }
@@ -187,6 +243,22 @@ export function suivreReveil(auReveil) {
   if (document.visibilityState !== "hidden") auto(true);
 }
 
+/**
+ * Trace locale de la dernière perte de session (09/12/2026) : { date, raison }, dans la clé cockpit-perte-session
+ * (hors préfixe sb-, gardée à la déconnexion). Rien n'est envoyé au serveur. Depuis la console :
+ *   JSON.parse(localStorage.getItem("cockpit-perte-session"))
+ */
+const CLE_PERTE = "cockpit-perte-session";
+let perteNotee = 0;
+function noterPerte(raison) {
+  perteNotee = Date.now();
+  try { localStorage.setItem(CLE_PERTE, JSON.stringify({ date: new Date().toISOString(), raison })); } catch { /* stockage indisponible */ }
+}
+// Session effacée par supabase-js lui-même (sans passer par la page) : tracée aussi.
+supabase.auth.onAuthStateChange((evt) => {
+  if (evt === "SIGNED_OUT" && Date.now() - perteNotee > 2000) noterPerte("effacée par supabase-js");
+});
+
 // Écouteurs de session, prévenus aussi quand la déconnexion est forcée côté page.
 const authListeners = new Set();
 
@@ -197,7 +269,8 @@ const authListeners = new Set();
  * Dans ce cas on efface nous-mêmes la session du navigateur et on prévient la page.
  * Réservée au bouton Se déconnecter et à l'adresse non autorisée : elle révoque la session côté serveur.
  */
-export async function signOut() {
+export async function signOut(raison = "bouton Se déconnecter") {
+  noterPerte(raison);
   try {
     const { error } = await supabase.auth.signOut();
     if (!error) return;

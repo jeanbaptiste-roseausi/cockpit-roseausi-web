@@ -246,7 +246,7 @@ function closeDrawer(updateHash = true) {
 }
 
 async function applySession(s) {
-  if (s && !isAllowed(s.user?.email)) { await signOut(); loginScreen("Cette adresse n'est pas autorisée à utiliser le cockpit."); return; }
+  if (s && !isAllowed(s.user?.email)) { await signOut("adresse non autorisée"); loginScreen("Cette adresse n'est pas autorisée à utiliser le cockpit."); return; }
   const changed = (s?.user?.id ?? null) !== (session?.user?.id ?? null);
   session = s;
   if (!s) { current = null; loginScreen(pendingMsg); return; }
@@ -286,7 +286,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-act='more']")) { const m = $("#morelist"); m.hidden = !m.hidden; e.target.closest("[data-act='more']").setAttribute("aria-expanded", String(!m.hidden)); return; }
   if (!e.target.closest("#morelist")) $("#morelist")?.setAttribute("hidden", "");
   const act = e.target.closest("[data-act]")?.dataset.act;
-  if (act === "logout") signOut();
+  if (act === "logout") signOut("bouton Se déconnecter");
   if (act === "reprendre") reprendre();
   if (act === "reload") actualiser();
   if (act === "close") closeDrawer();
@@ -367,5 +367,6 @@ function reprendre(premiere = false) {
 }
 window.addEventListener("online", () => reprendre());
 suivreReveil(() => reprendre());
-// Lien d'invitation (jetons dans l'adresse) d'abord, sinon session déjà enregistrée.
+// Lien d'invitation (jetons dans l'adresse) ou lien magique (?code=, sans session enregistrée) d'abord, sinon session
+// déjà enregistrée.
 reprendre(true);
