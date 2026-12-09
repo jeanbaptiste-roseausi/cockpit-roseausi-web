@@ -1,6 +1,6 @@
 // Appli installable (28/11/2026) : service worker, bandeau « Nouvelle version », bandeau hors connexion,
 // carte « Appli » des Réglages (bouton Installer, ou encart iPhone) et connexion par lien collé en mode appli.
-// Aucune notification ici (lot suivant).
+// Les notifications des activités du jour (09/12/2026) sont dans notifications.js (rubrique de Réglages) et sw.js.
 import { esc, ic, toast } from "./ui.js";
 
 const ua = navigator.userAgent || "";

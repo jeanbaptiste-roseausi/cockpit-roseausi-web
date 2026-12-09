@@ -297,3 +297,12 @@ export const reglagesApi = {
   // Plafond mensuel des agents et dépense du mois (30/11/2026).
   agents: () => call("reglages", "/agents"),
 };
+
+// Notifications des activités du jour sur le téléphone (09/12/2026).
+export const notificationsApi = {
+  clePublique: () => call("notifications", "/cle-publique"),
+  etat: (endpoint) => call("notifications", `/etat${endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ""}`),
+  abonner: (b) => call("notifications", "/abonnement", { method: "POST", body: b }),
+  desabonner: (endpoint) => call("notifications", "/abonnement", { method: "DELETE", body: { endpoint } }),
+  essai: (endpoint) => call("notifications", "/essai", { method: "POST", body: { endpoint } }),
+};

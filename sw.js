@@ -94,3 +94,53 @@ self.addEventListener("fetch", (event) => {
     return r;
   })());
 });
+
+// ---------------- Notifications des activités du jour (09/12/2026) ----------------
+// La fonction notifications envoie, du lundi au vendredi à 7h30, une notification par activité du jour :
+// { title, body, tag (id de l'activité), url ("./#/activites/<id>"), icon, badge }. Rien n'est mis en cache ici.
+
+const ICONE = new URL("icons/icon-192.png", BASE).href;
+const BADGE = new URL("icons/badge-96.png", BASE).href;
+
+/** Adresse à ouvrir, toujours dans la portée du cockpit (sinon l'accueil). */
+function adresseNotification(url) {
+  let u;
+  try { u = new URL(url || "./", BASE); } catch { u = new URL("./", BASE); }
+  return u.origin === BASE.origin && u.pathname.startsWith(BASE.pathname) ? u.href : BASE.href;
+}
+
+self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = { body: event.data ? event.data.text() : "" }; }
+  const options = {
+    body: String(d.body || ""),
+    icon: d.icon ? adresseNotification(d.icon) : ICONE,
+    badge: d.badge ? adresseNotification(d.badge) : BADGE,
+    lang: "fr",
+    data: { url: adresseNotification(d.url) },
+  };
+  if (d.tag) options.tag = String(d.tag);
+  event.waitUntil(self.registration.showNotification(String(d.title || "Cockpit"), options));
+});
+
+/**
+ * Toucher sur une notification : la fenêtre du cockpit déjà ouverte passe au premier plan et va sur l'activité ;
+ * sinon une fenêtre s'ouvre sur l'activité. Si navigate() est refusé (page pas encore contrôlée), la page reçoit
+ * le message « aller » et change d'adresse elle-même.
+ */
+async function ouvrirDepuisNotification(url) {
+  const fenetres = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const w = fenetres.find((c) => c.url && c.url.startsWith(BASE.href)) || null;
+  if (!w) return self.clients.openWindow ? self.clients.openWindow(url) : null;
+  let f = w;
+  try { f = (await w.focus()) || w; } catch { /* déjà au premier plan */ }
+  if (f.url === url) return f;
+  try { return (await f.navigate(url)) || f; }
+  catch { f.postMessage({ type: "aller", url }); return f; }
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = adresseNotification(event.notification.data && event.notification.data.url);
+  event.waitUntil(ouvrirDepuisNotification(url));
+});

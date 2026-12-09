@@ -8,6 +8,7 @@ import { monterCarteAppli } from "./appli.js";
 import { monterCartePlafond } from "./plafond.js";
 import { monterCarteMenu } from "./menu.js";
 import { monterCarteAutomates } from "./sante.js";
+import { monterCarteNotifications } from "./notifications.js";
 import { boutonRdv } from "./preparation.js";
 import { archiverMail, estFilGmail, ouvrirFicheMail, retablir as retablirMail } from "./mail.js";
 
@@ -178,8 +179,9 @@ export function lireIssueGoogle() {
 export const reglagesView = {
   id: "reglages", label: "Réglages", short: "Réglages", icon: "gear",
   // Cartes sous la liaison Google : « Menu du téléphone » (28/11/2026), « Agents » (plafond mensuel, 30/11/2026),
-  // « Automates » (santé des tâches programmées, 01/12/2026), puis « Appli » (Installer, encart iPhone).
-  async mount(c) { c.innerHTML = `<div></div><div></div><div></div><div></div><div></div>`; rHost = c.children[0]; monterCarteMenu(c.children[1]); monterCartePlafond(c.children[2]); monterCarteAutomates(c.children[3]); monterCarteAppli(c.children[4]); renderR(); await loadR(); },
+  // « Automates » (santé des tâches programmées, 01/12/2026), « Notifications » (activités du jour sur le téléphone,
+  // 09/12/2026), puis « Appli » (Installer, encart iPhone).
+  async mount(c) { c.innerHTML = `<div></div><div></div><div></div><div></div><div></div><div></div>`; rHost = c.children[0]; monterCarteMenu(c.children[1]); monterCartePlafond(c.children[2]); monterCarteAutomates(c.children[3]); monterCarteNotifications(c.children[4]); monterCarteAppli(c.children[5]); renderR(); await loadR(); },
   open() {}, close() {},
   reload: () => loadR(),
 };
