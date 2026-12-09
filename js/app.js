@@ -19,10 +19,10 @@ import { journalView, bindJournalEvents, bindJournalDrawerEvents } from "./journ
 import { aTraiterView, reglagesView, bindGoogleEvents, lireIssueGoogle } from "./google.js";
 import { bindMailEvents } from "./mail.js";
 import { echangeView, bindEchangesEvents } from "./echanges.js";
-import { activitesView, chargerListe as chargerActivites, nbEnRetard } from "./activites.js";
+import { activitesView, chargerListe as chargerActivites, compteParGroupe, suivreActivites } from "./activites.js";
 import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
-import { miroirApi, todoApi, pistesApi, reseauApi } from "./api.js";
+import { miroirApi } from "./api.js";
 import { bindAgent, basculerAgent, allerAuFil, vueAgent } from "./agent.js";
 import "./hauteur.js"; // zones de saisie ajustées à la hauteur du texte (08/12/2026)
 import { configurerMenu, menuMobile, chargerMenu } from "./menu.js";
@@ -54,7 +54,7 @@ configurerMenu({ vues: VIEWS, defautBarre: MOB_TABS, onChange: () => { if (curre
 /** Barre du bas et liste « Plus » du téléphone, dans l'ordre choisi (menu.js). */
 function navMobileHTML() {
   const { barre, plus } = menuMobile();
-  return `<nav id="tabbar"${barre.length >= 5 ? ' class="serre"' : ""} aria-label="Navigation">${barre.map((v) => `<button class="${v === current ? "on" : ""}" data-nav="${v.id}">${ic(v.icon)}${esc(v.short || v.label)}${badge(v)}</button>`).join("")}<button data-act="opensearch" aria-label="Rechercher">${ic("search")}Chercher</button><button class="${barre.includes(current) ? "" : "on"}" data-act="more" aria-expanded="false" aria-controls="morelist">${ic("list")}Plus</button></nav>
+  return `<nav id="tabbar"${barre.length >= 5 ? ' class="serre"' : ""} aria-label="Navigation">${barre.map((v) => `<button class="${v === current ? "on" : ""}" data-nav="${v.id}">${ic(v.icon)}${esc(v.short || v.label)}${badge(v, true)}</button>`).join("")}<button data-act="opensearch" aria-label="Rechercher">${ic("search")}Chercher</button><button class="${barre.includes(current) ? "" : "on"}" data-act="more" aria-expanded="false" aria-controls="morelist">${ic("list")}Plus</button></nav>
     <div id="morelist" class="morelist" hidden>${plus.map((v) => `<button class="${v === current ? "on" : ""}" data-nav="${v.id}">${ic(v.icon)}<span class="nl">${esc(v.label)}</span>${badge(v)}</button>`).join("")}${SOON.map((v) => `<button disabled>${ic(v.icon)}<span class="nl">${esc(v.label)}</span><span class="soon">bientôt</span></button>`).join("")}</div>`;
 }
 function navMobile() {
@@ -63,39 +63,47 @@ function navMobile() {
   window.dispatchEvent(new Event("resize")); // hauteur de la barre (fiche ouverte)
 }
 
-// Pastilles du menu, mêmes règles que l'artefact (fonction badges) :
-//   Actions, rouge : tâches ouvertes dont l'échéance est passée (avant aujourd'hui, Paris) ;
-//   Pistes : relances dues. L'artefact les compte d'après la date libre « Date prochaine action » ; le cockpit
-//   applique la règle décidée le 26/11 (prochaine tâche TO DO liée échue), la même que le Pilotage.
-//   Activités, rouge (08/12/2026) : activités ouvertes dont l'échéance est passée.
-const BADGE = { todo: { n: null, crit: true }, pistes: { n: null, crit: false }, activites: { n: null, crit: true } };
-const badge = (v) => BADGE[v.id] ? `<span class="nbadge${BADGE[v.id].crit ? " crit" : ""}" data-badge="${v.id}" ${BADGE[v.id].n ? "" : "hidden"}>${BADGE[v.id].n || ""}</span>` : "";
+// Pastilles du menu. Depuis le 09/12/2026, seules les Activités en ont : Actions et Pistes n'en portent plus (retards et
+// relances se suivent par les activités ; le compte des relances reste sur l'écran Pistes et dans Ma journée).
+//   Activités (09/12/2026) : jusqu'à trois pastilles, rouge (en retard), orange (aujourd'hui), verte (à venir, sans
+//   échéance comprise), comptées sur toutes les activités ouvertes, sans les filtres de l'écran. Pastille à 0 masquée.
+//   Barre du bas du téléphone : une seule, la plus urgente non nulle.
+const BADGE = { activites: { g: null } };
+const ACT_G = [["echues", "crit", "en retard"], ["jour", "jour", "aujourd'hui"], ["avenir", "avenir", "à venir"]];
+const libAct = (n, lib) => `${n} activité${n > 1 ? "s" : ""} ${lib}`;
+/** Pastilles d'Activités : trois (menu, liste « Plus »), ou la plus urgente non nulle (`seul`, barre du bas). */
+function badgesActivites(seul) {
+  const g = BADGE.activites.g || {};
+  if (seul) {
+    const k = ACT_G.find(([x]) => g[x]) || ACT_G[0], n = g[k[0]] || 0, lab = n ? libAct(n, k[2]) : "";
+    return `<span class="nbadge ${k[1]}" data-badge="activites" data-g="seul" role="img" title="${esc(lab)}" aria-label="${esc(lab)}" ${n ? "" : "hidden"}>${n || ""}</span>`;
+  }
+  return `<span class="nbadges">${ACT_G.map(([x, cl, lib]) => { const n = g[x] || 0, lab = n ? libAct(n, lib) : "";
+    return `<span class="nbadge ${cl}" data-badge="activites" data-g="${x}" role="img" title="${esc(lab)}" aria-label="${esc(lab)}" ${n ? "" : "hidden"}>${n || ""}</span>`; }).join("")}</span>`;
+}
+const badge = (v, seul = false) => v.id === "activites" ? badgesActivites(seul) : "";
+/** Met à jour les pastilles d'Activités déjà affichées (menu, barre du bas, liste « Plus »). */
+function peindreActivites() {
+  const g = BADGE.activites.g || {};
+  document.querySelectorAll('[data-badge="activites"]').forEach((el) => {
+    const k = el.dataset.g === "seul" ? (ACT_G.find(([x]) => g[x]) || ACT_G[0]) : ACT_G.find(([x]) => x === el.dataset.g);
+    if (!k) return;
+    const n = g[k[0]] || 0, lab = n ? libAct(n, k[2]) : "";
+    el.hidden = !n; el.textContent = n || "";
+    el.className = `nbadge ${k[1]}`; el.title = lab; el.setAttribute("aria-label", lab);
+  });
+}
+// Après un geste sur une activité (Fait, Reporter, Annuler, Rouvrir, création) ou une relecture de la liste, sans
+// attendre la minute de refreshBadges.
+suivreActivites(() => { const g = compteParGroupe(); if (g) { BADGE.activites.g = g; peindreActivites(); } });
 let badgesAt = 0;
-// Étapes en cours du parcours réseau (libellés sans emoji), comptées dans le badge Pistes.
-const ETAPES_EN_COURS = ["Recommandé", "À contacter", "Contacté", "À relancer", "Échange fait"];
-const sansEmoji = (v) => String(v ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
-/** Personnes en cours du parcours réseau dont la prochaine tâche est échue (échéance avant aujourd'hui, Paris). */
-const relancesReseau = (contacts, today) => (contacts || []).filter((c) => (!c.type || c.type === "Personne")
-  && ETAPES_EN_COURS.includes(sansEmoji(c.parcours)) && c.prochaine?.echeance && String(c.prochaine.echeance).slice(0, 10) < today).length;
 
 async function refreshBadges(force = false) {
   if (!session || (!force && Date.now() - badgesAt < 60_000)) return;
   badgesAt = Date.now();
-  const today = new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date());
-  const [t, p, r, a] = await Promise.allSettled([todoApi.list(), pistesApi.list(), reseauApi.list(), chargerActivites(true)]);
-  if (t.status === "fulfilled") BADGE.todo.n = (t.value.tasks || []).filter((x) => x.etat !== "Terminé" && x.etat !== "Annulé" && x.echeance && x.echeance.slice(0, 10) < today).length;
-  // Badge Pistes (04/12/2026) : relances dues des pistes, plus les personnes du parcours réseau en cours dont la
-  // prochaine tâche TO DO a une échéance passée.
-  const pers = r.status === "fulfilled" ? relancesReseau(r.value.contacts, today) : 0;
-  if (p.status === "fulfilled") BADGE.pistes.n = (p.value.synthese?.relancesDues?.length ?? 0) + pers;
-  else BADGE.pistes.n = r.status === "fulfilled" ? pers : null;
-  if (a.status === "fulfilled") BADGE.activites.n = nbEnRetard();
-  for (const [id, b] of Object.entries(BADGE)) {
-    document.querySelectorAll(`[data-badge="${id}"]`).forEach((el) => {
-      el.hidden = !b.n; el.textContent = b.n || "";
-      el.title = id === "todo" ? `${b.n} action${b.n > 1 ? "s" : ""} en retard` : id === "activites" ? `${b.n} activité${b.n > 1 ? "s" : ""} en retard` : `${b.n} relance${b.n > 1 ? "s" : ""} due${b.n > 1 ? "s" : ""}`;
-    });
-  }
+  await chargerActivites(true);
+  BADGE.activites.g = compteParGroupe() ?? BADGE.activites.g;
+  peindreActivites();
 }
 
 // Heure de la dernière lecture de chaque vue (relecture au retour sur la vue ou sur l'onglet du navigateur).

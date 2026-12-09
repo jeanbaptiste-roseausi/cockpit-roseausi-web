@@ -10,7 +10,7 @@
   --alert: #c0392b; --alert-strong: #a93226; --alert-50: #fbeaea; --on-alert: #ffffff;
   --n-p: #6fb8b2; --n-org: #bfbfbf; --n-res: #e6f2f1; --av-ink: #0d3d3a;
   --n-me: #1a1a1a; --n-client: #008078; --n-reseau: #6fb8b2; --n-prospect: #9aa5a3; --edge: #c9d4d2; --edge-reco: #008078;
-  --st-amber: #a86a00; --st-amber-bg: #fdf1dc; --st-blue: #1f5f99; --st-blue-bg: #e3eef9; --st-violet: #5f4bb0; --st-violet-bg: #ece8fa;
+  --st-amber: #a86a00; --st-amber-bg: #fdf1dc; --amber-fill: #965e00; --on-amber: #ffffff; --st-blue: #1f5f99; --st-blue-bg: #e3eef9; --st-violet: #5f4bb0; --st-violet-bg: #ece8fa;
   --scrim: rgba(26, 26, 26, .35); --focus: #006b64; --shadow: 0 8px 24px rgba(0, 0, 0, .08);
   --font-head: 'Fredoka', Arial, sans-serif; --font-body: Arial, Helvetica, sans-serif;
   --r-panel: 12px; --r-card: 16px; --r-chip: 24px;
@@ -25,7 +25,7 @@
     --alert: #ff7b6e; --alert-strong: #ff9b90; --alert-50: #3a1b18; --on-alert: #2a0b08;
     --n-p: #2d7f78; --n-org: #4a5856; --n-res: #1a3431; --av-ink: #e8efee;
     --n-me: #e8efee; --n-client: #3fbfb4; --n-reseau: #2d7f78; --n-prospect: #6e8784; --edge: #2c4542; --edge-reco: #3fbfb4;
-    --st-amber: #f2b552; --st-amber-bg: #3a2c10; --st-blue: #8cc2f5; --st-blue-bg: #152b40; --st-violet: #b9a9f5; --st-violet-bg: #272043;
+    --st-amber: #f2b552; --st-amber-bg: #3a2c10; --amber-fill: #f2b552; --on-amber: #2a1d05; --st-blue: #8cc2f5; --st-blue-bg: #152b40; --st-violet: #b9a9f5; --st-violet-bg: #272043;
     --scrim: rgba(0, 0, 0, .6); --focus: #5fd1c6; --shadow: 0 8px 24px rgba(0, 0, 0, .5);
   }
 }
@@ -38,7 +38,7 @@
   --alert: #ff7b6e; --alert-strong: #ff9b90; --alert-50: #3a1b18; --on-alert: #2a0b08;
   --n-p: #2d7f78; --n-org: #4a5856; --n-res: #1a3431; --av-ink: #e8efee;
   --n-me: #e8efee; --n-client: #3fbfb4; --n-reseau: #2d7f78; --n-prospect: #6e8784; --edge: #2c4542; --edge-reco: #3fbfb4;
-  --st-amber: #f2b552; --st-amber-bg: #3a2c10; --st-blue: #8cc2f5; --st-blue-bg: #152b40; --st-violet: #b9a9f5; --st-violet-bg: #272043;
+  --st-amber: #f2b552; --st-amber-bg: #3a2c10; --amber-fill: #f2b552; --on-amber: #2a1d05; --st-blue: #8cc2f5; --st-blue-bg: #152b40; --st-violet: #b9a9f5; --st-violet-bg: #272043;
   --scrim: rgba(0, 0, 0, .6); --focus: #5fd1c6; --shadow: 0 8px 24px rgba(0, 0, 0, .5);
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -766,11 +766,20 @@ a.arow:hover .an { color: var(--teal-strong); }
   .daygrid { grid-template-columns: minmax(0, 1fr); }
   .hello h1 { font-size: 26px; }
   .dayrow .rr { flex-direction: column; }
+}
 
 /* Menu aligné sur l'artefact (26/11) : pastilles de nombre, module « bientôt » sur téléphone. */
 .nbadge { background: var(--surface); color: var(--teal-strong); border: 1.5px solid var(--teal); font-size: 11px; font-weight: 700; border-radius: var(--r-chip); padding: 0 7px; min-width: 22px; text-align: center; line-height: 17px; }
 .nbadge.crit { background: var(--alert); border-color: var(--alert); color: var(--on-alert); }
-.nav button.on .nbadge:not(.crit) { background: var(--on-teal); }
+.nav button.on .nbadge:not(.crit):not(.jour):not(.avenir) { background: var(--on-teal); }
+/* Pastilles d'Activités (09/12/2026) : en retard (crit), aujourd'hui (ambre), à venir (teal plein). Sur l'entrée
+   active (fond teal), un liseré de la couleur du texte de l'entrée les détache, la verte passe en clair. */
+.nbadges { display: inline-flex; gap: 3px; flex-shrink: 0; }
+.nbadges:not(:has(.nbadge:not([hidden]))) { display: none; }
+.nbadge.jour { background: var(--amber-fill); border-color: var(--amber-fill); color: var(--on-amber); }
+.nbadge.avenir { background: var(--teal-strong); border-color: var(--teal-strong); color: var(--on-teal); }
+.nav button.on .nbadge.crit, .nav button.on .nbadge.jour { border-color: var(--on-teal); }
+.nav button.on .nbadge.avenir { background: var(--on-teal); border-color: var(--on-teal); color: var(--teal-strong); }
 .morelist button .nl { flex: 1; }
 .morelist button[disabled] { color: var(--ink-subtle); cursor: default; }
 @media (max-width: 900px) {
@@ -784,7 +793,6 @@ a.arow:hover .an { color: var(--teal-strong); }
   #tabbar.serre button { font-size: 10px; letter-spacing: -.1px; white-space: nowrap; min-width: 0; padding-left: 1px; padding-right: 1px; }
   #tabbar.serre .ic { width: 20px; height: 20px; }
   #tabbar.serre .nbadge { left: 56%; font-size: 9.5px; min-width: 16px; padding: 0 4px; line-height: 14px; }
-}
 }
 
 /* ---- Parcours réseau en lignes (26/11/2026, artefact 1795698879-79f6) ---- */

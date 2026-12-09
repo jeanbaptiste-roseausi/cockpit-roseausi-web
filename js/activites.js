@@ -2,8 +2,8 @@
 // comme les activités d'Odoo : base Notion « Activités », lue et écrite par la fonction activites.
 //
 // Ce module porte :
-//   - l'écran Activités (#/activites) : groupes En retard, Aujourd'hui, À venir, filtres par type et par origine,
-//     recherche ;
+//   - l'écran Activités (#/activites) : groupes En retard, Aujourd'hui, À venir, filtres par type, par origine et
+//     par objet de la fiche liée (09/12/2026), recherche ;
 //   - la fiche légère (#/activites/<id>) : liens, note, corps Notion en lecture ;
 //   - le bloc « Activités » des fiches contact, piste, projet, tâche, Journal et mail, avec le formulaire
 //     « Planifier une activité » et l'historique replié ;
@@ -22,6 +22,10 @@ export const TYPES = ["Vérifier le retour", "Relancer", "Appeler", "Rappel"];
 export const ORIGINES = ["Jean-Baptiste", "Agent", "Préparateur", "Radar", "Cockpit"];
 const TYPE_IC = { "Vérifier le retour": "mail", Relancer: "refresh", Appeler: "call", Rappel: "clock" };
 const GROUPES = [["echues", "En retard"], ["jour", "Aujourd'hui"], ["avenir", "À venir"]];
+/** Types d'objet de la fiche liée (filtre de l'écran, 09/12/2026), dans l'ordre des puces. */
+const OBJETS = [["tache", "Tâche"], ["contact", "Contact"], ["entreprise", "Entreprise"], ["piste", "Piste"], ["projet", "Projet"], ["echange", "Échange"], ["mail", "Mail"]];
+/** Type d'objet de la fiche principale ; sans le champ objet (fonction plus ancienne), le type de fiche. */
+const objetDe = (a) => a.fiche ? (a.fiche.objet || a.fiche.type) : null;
 
 // ---------------------------------------------------------------------------------------------
 // Dates (heure de Paris) et jours ouvrés, même règle que la fonction (google/model.ts) : lundi au vendredi, jours
@@ -82,7 +86,7 @@ const S = {
   noms: {}, // noms des fiches liées, cumulés
   busy: new Set(), rep: null, hist: new Set(),
   plan: null, // { cle, v: { type, titre, echeance, note }, busy, err, titreAuto }
-  filtre: { type: null, origine: null, q: "" },
+  filtre: { type: null, origine: null, objet: null, q: "" },
 };
 const FL = { id: null, data: null, err: null }; // fiche légère
 let ecran = null;
@@ -111,6 +115,17 @@ export function chargerListe(silencieux = false) {
 
 /** Nombre d'activités ouvertes en retard (badge du menu). */
 export const nbEnRetard = () => (S.liste?.activites || []).filter((a) => a.ouverte && a.groupe === "echues").length;
+
+/**
+ * Activités ouvertes par groupe (pastilles du menu, 09/12/2026) : en retard, aujourd'hui, à venir (sans échéance
+ * comprise), sans les filtres de l'écran. null tant que la liste n'est pas lue.
+ */
+export function compteParGroupe() {
+  if (!S.liste) return null;
+  const n = { echues: 0, jour: 0, avenir: 0 };
+  for (const a of S.liste.activites || []) if (a.ouverte && a.groupe in n) n[a.groupe]++;
+  return n;
+}
 
 /** Une activité modifiée (geste, création) prend sa place partout où elle est affichée. */
 function remplacer(a, noms = {}) {
@@ -412,6 +427,7 @@ function garde(a) {
   const f = S.filtre;
   if (f.type && a.type !== f.type) return false;
   if (f.origine && a.origine !== f.origine) return false;
+  if (f.objet && objetDe(a) !== f.objet) return false;
   if (f.q) {
     const t = nrm([a.titre, a.note, a.type, a.fiche?.nom, ...REL.flatMap(([k]) => (a[k] || []).map((x) => S.noms[x]))].filter(Boolean).join(" "));
     if (!nrm(f.q).split(/\s+/).filter(Boolean).every((m) => t.includes(m))) return false;
@@ -419,8 +435,9 @@ function garde(a) {
   return true;
 }
 
+/** Puces d'un filtre. `valeurs` : libellés, ou paires [valeur, libellé]. */
 function chips(attr, valeurs, cur, tous) {
-  return [[null, tous], ...valeurs.map((v) => [v, v])].map(([v, lab]) => `<button type="button" class="act-c${cur === v ? " on" : ""}" ${attr}="${esc(v ?? "")}" aria-pressed="${cur === v}">${esc(lab)}</button>`).join("");
+  return [[null, tous], ...valeurs.map((v) => Array.isArray(v) ? v : [v, v])].map(([v, lab]) => `<button type="button" class="act-c${cur === v ? " on" : ""}" ${attr}="${esc(v ?? "")}" aria-pressed="${cur === v}">${esc(lab)}</button>`).join("");
 }
 
 function groupesHTML() {
@@ -470,6 +487,15 @@ function panneauConversion() {
     ${bilan}<div class="dact"><button class="btn sm pri" data-actconv ${CONV.cours ? "disabled" : ""}>${CONV.cours ? "Conversion en cours…" : `Convertir ${r.total > 1 ? `les ${r.total} tâches` : "la tâche"}`}</button></div></section>`;
 }
 
+/**
+ * Types d'objet présents dans les activités ouvertes chargées, dans l'ordre d'OBJETS. Le filtre actif reste proposé
+ * même sans activité, pour qu'on puisse le retirer.
+ */
+function objetsProposes() {
+  const vus = new Set((S.liste?.activites || []).filter((a) => a.ouverte).map(objetDe));
+  return OBJETS.filter(([v]) => vus.has(v) || S.filtre.objet === v);
+}
+
 function renderEcran() {
   if (!ecran?.isConnected) return;
   const f = S.filtre;
@@ -478,6 +504,7 @@ function renderEcran() {
       <input type="search" id="act-q" class="act-s" placeholder="Chercher une activité" aria-label="Chercher une activité" value="${esc(f.q)}">
       <div class="act-cs" role="group" aria-label="Filtrer par type">${chips("data-actftype", TYPES, f.type, "Tous les types")}</div>
       <div class="act-cs" role="group" aria-label="Filtrer par origine">${chips("data-actforig", ORIGINES, f.origine, "Toutes origines")}</div>
+      <div class="act-cs" role="group" aria-label="Filtrer par objet">${chips("data-actfobj", objetsProposes(), f.objet, "Tous les objets")}</div>
     </div>
     <p class="small muted act-regle">${esc(S.liste?.regle || "")}${S.liste?.synchro ? ` ${syncSpan(S.liste.synchro)}` : ""}${S.listeLoading ? ", mise à jour…" : ""}</p>
     ${panneauConversion()}
@@ -572,6 +599,8 @@ document.addEventListener("click", (e) => {
   if (ft) { S.filtre.type = ft.dataset.actftype || null; renderEcran(); return; }
   const fo = t.closest("[data-actforig]");
   if (fo) { S.filtre.origine = fo.dataset.actforig || null; renderEcran(); return; }
+  const fb = t.closest("[data-actfobj]");
+  if (fb) { S.filtre.objet = fb.dataset.actfobj || null; renderEcran(); return; }
   // Un clic ailleurs referme le choix du report.
   if (S.rep && !t.closest(".act-rep")) { S.rep = null; notifier(); }
 });
