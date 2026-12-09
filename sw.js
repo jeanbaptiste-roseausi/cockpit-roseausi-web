@@ -109,6 +109,51 @@ function adresseNotification(url) {
   return u.origin === BASE.origin && u.pathname.startsWith(BASE.pathname) ? u.href : BASE.href;
 }
 
+// ---------------- Notification quand l'agent a fini (09/12/2026) ----------------
+// La fonction agent envoie, à la fin de chaque échange, { title, body, tag ("agent:<type>:<id>"), url (fiche ou écran),
+// fil (clé du fil côté page), agent: true }. Si une fenêtre visible du cockpit affiche déjà ce fil, pas de
+// notification : la page est prévenue (« agent-fini ») et relit le fil. Sinon la notification s'affiche. Chaque
+// fenêtre du cockpit reçoit « agent-fini » dans tous les cas, pour relire ce fil si elle l'a déjà chargé.
+
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+const FIL_GMAIL = /^[A-Za-z0-9_-]{6,64}$/;
+const FICHES = { contacts: 1, todo: 1, projets: 1, pistes: 1, journal: 1 };
+const ECRANS_FIL = ["journee", "ensemble", "pistes", "contacts", "journal", "projets", "todo"];
+const FIL_DE = { reseau: "contacts" };
+
+/**
+ * Fil affiché par une adresse du cockpit, comme cible() dans web/js/agent.js : fiche (#/todo/<id>…), fiche mail
+ * (#/a-traiter/<fil Gmail>), sinon le fil de l'écran (#/<vue>, Mises en lien dans celui de Contacts). null pour une
+ * vue sans fil d'écran à elle (Réglages, Activités, À traiter…) : la notification s'affiche.
+ */
+function filDeAdresse(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (u.origin !== BASE.origin || !u.pathname.startsWith(BASE.pathname)) return null;
+  const [, v = "journee", id] = (u.hash || "#/journee").split("/");
+  const vue = v || "journee";
+  if ((vue === "a-traiter" || vue === "journee") && id && FIL_GMAIL.test(id) && !UUID.test(id)) return `mail:${id}`;
+  if (id && id !== "new" && UUID.test(id) && FICHES[vue]) return id.replace(/-/g, "").toLowerCase();
+  const w = FIL_DE[vue] || vue;
+  return ECRANS_FIL.includes(w) ? `ecran:${w}` : null;
+}
+
+async function fenetresCockpit() {
+  const l = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  return l.filter((c) => c.url && c.url.startsWith(BASE.href));
+}
+
+/** Fin d'un échange de l'agent : pas de notification si le fil est déjà à l'écran. */
+async function finAgent(d, montrer) {
+  const fil = String(d.fil);
+  let fenetres = [];
+  try { fenetres = await fenetresCockpit(); } catch { /* liste indisponible : on notifie */ }
+  for (const f of fenetres) { try { f.postMessage({ type: "agent-fini", fil }); } catch { /* fenêtre partie */ } }
+  const aLEcran = fenetres.some((f) => f.visibilityState === "visible" && filDeAdresse(f.url) === fil);
+  if (aLEcran) return null;
+  return montrer();
+}
+
 self.addEventListener("push", (event) => {
   let d = {};
   try { d = event.data ? event.data.json() : {}; } catch { d = { body: event.data ? event.data.text() : "" }; }
@@ -117,30 +162,41 @@ self.addEventListener("push", (event) => {
     icon: d.icon ? adresseNotification(d.icon) : ICONE,
     badge: d.badge ? adresseNotification(d.badge) : BADGE,
     lang: "fr",
-    data: { url: adresseNotification(d.url) },
+    data: { url: adresseNotification(d.url), ...(d.fil ? { fil: String(d.fil), agent: true } : {}) },
   };
   if (d.tag) options.tag = String(d.tag);
-  event.waitUntil(self.registration.showNotification(String(d.title || "Cockpit"), options));
+  // Nouvelle fin sur le même fil : la notification précédente est remplacée et le téléphone sonne à nouveau.
+  if (d.fil) options.renotify = !!d.tag;
+  const montrer = () => self.registration.showNotification(String(d.title || "Cockpit"), options);
+  event.waitUntil(d.fil ? finAgent(d, montrer) : montrer());
 });
 
 /**
- * Toucher sur une notification : la fenêtre du cockpit déjà ouverte passe au premier plan et va sur l'activité ;
- * sinon une fenêtre s'ouvre sur l'activité. Si navigate() est refusé (page pas encore contrôlée), la page reçoit
- * le message « aller » et change d'adresse elle-même.
+ * Toucher sur une notification : la fenêtre du cockpit déjà ouverte passe au premier plan et va sur l'activité, la
+ * fiche ou l'écran ; sinon une fenêtre s'ouvre à cette adresse. Si navigate() est refusé (page pas encore contrôlée),
+ * la page reçoit le message « aller » et change d'adresse elle-même. Fin d'un échange de l'agent (fil) : la page
+ * reçoit aussi « ouvrir-agent » pour ouvrir l'onglet Agent sur la réponse (nouvelle fenêtre : ?agent=1 dans l'adresse).
  */
-async function ouvrirDepuisNotification(url) {
+async function ouvrirDepuisNotification(url, fil) {
   const fenetres = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const w = fenetres.find((c) => c.url && c.url.startsWith(BASE.href)) || null;
-  if (!w) return self.clients.openWindow ? self.clients.openWindow(url) : null;
+  if (!w) {
+    if (!self.clients.openWindow) return null;
+    if (!fil) return self.clients.openWindow(url);
+    const u = new URL(url); u.searchParams.set("agent", "1");
+    return self.clients.openWindow(u.href);
+  }
   let f = w;
   try { f = (await w.focus()) || w; } catch { /* déjà au premier plan */ }
-  if (f.url === url) return f;
-  try { return (await f.navigate(url)) || f; }
-  catch { f.postMessage({ type: "aller", url }); return f; }
+  const agent = (x) => { if (fil) { try { x.postMessage({ type: "ouvrir-agent", fil }); } catch { /* fenêtre partie */ } } return x; };
+  if (f.url === url) return agent(f);
+  try { return agent((await f.navigate(url)) || f); }
+  catch { f.postMessage({ type: "aller", url }); return agent(f); }
 }
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = adresseNotification(event.notification.data && event.notification.data.url);
-  event.waitUntil(ouvrirDepuisNotification(url));
+  const data = event.notification.data || {};
+  const url = adresseNotification(data.url);
+  event.waitUntil(ouvrirDepuisNotification(url, data.fil ? String(data.fil) : null));
 });

@@ -470,7 +470,8 @@ function filHTML(c, s, ou) {
     : s.fil === "erreur" ? `<div class="banner">${ic("alert", "ic-sm")}<span>Fil indisponible pour l'instant. <button class="lnk" data-ag-relire="1">Réessayer</button></span></div>`
     : s.fil.length || s.enCours ? s.fil.map((e) => messageHTML(e, s)).join("")
     : `${intro}<div class="ag-sugg">${suggestions(c).map((t, n) => `<button class="chip" type="button" data-ag-sugg="${n}">${esc(t)}</button>`).join("")}</div>`;
-  const live = s.busy ? `${enCoursHTML(s)}<div class="ag-m bot live" data-ag-live aria-live="polite">${liveHTML(s)}</div>${fileHTML(s)}` : "";
+  const live = s.busy ? `${enCoursHTML(s)}<div class="ag-m bot live" data-ag-live aria-live="polite">${liveHTML(s)}</div>${fileHTML(s)}`
+    : s.serveur ? `<div class="ag-m bot live" data-ag-live data-ag-serveur aria-live="polite">${liveHTML({ attente: "L'agent termine sa réponse…" })}</div>` : "";
   // Clore, Agent neuf (fiche) ou Nouveau fil (écran) : quand le fil a des messages et n'est pas occupé.
   const aDesMessages = Array.isArray(s.fil) && s.fil.some((e) => e.auteur !== "note");
   const outils = aDesMessages && !s.busy && !s.prog ? (c.type === "ecran" || c.type === "mail"
@@ -578,7 +579,15 @@ async function charger(c, force = false, garderErreur = false) {
   if (s.fil !== null && s.fil !== "erreur" && !force) return;
   if (s.charge) return;
   s.charge = true;
-  try { const r = c.type === "ecran" ? await agentApi.filEcran(c.view) : await agentApi.fil(c.type, c.id); s.fil = r.fil; s.info = r; if (!garderErreur) s.err = ""; }
+  s.c = c;
+  try {
+    const r = c.type === "ecran" ? await agentApi.filEcran(c.view) : await agentApi.fil(c.type, c.id); s.fil = r.fil; s.info = r; if (!garderErreur) s.err = "";
+    // Échange encore en cours sur le serveur, lancé avant un rechargement de la page (09/12/2026) : le fil est relu
+    // jusqu'à la réponse (ou jusqu'à la notification de fin, qui le relit tout de suite).
+    s.serveur = !s.busy && !!r.enCours;
+    clearTimeout(s.relecture);
+    if (s.serveur) s.relecture = setTimeout(() => { if (s.serveur) charger(c, true, true); }, 5000);
+  }
   catch (e) { if (s.fil === null) s.fil = "erreur"; if (!garderErreur) s.err = e.status ? e.message : ""; }
   s.charge = false;
   if (cible().key === c.key) paint();
@@ -612,7 +621,8 @@ async function envoyer(msg) {
   // Comme un chat (27/11/2026) : la saisie se vide et le message s'affiche tout de suite, suivi des étapes de
   // l'agent au fur et à mesure. Si l'échange échoue, le texte revient dans la saisie.
   const ecran = q ? q.ecran : c.type === "ecran" ? ecranCourant(c) : null;
-  s.busy = true; s.arret = false; s.attente = ""; s.err = "";
+  s.busy = true; s.arret = false; s.attente = ""; s.err = ""; s.serveur = false; s.coupe = false; s.c = c;
+  s.avant = idMax(s.fil); const tour = s.tour = (s.tour || 0) + 1;
   // Le message en attente qui part laisse la saisie telle quelle (Jean-Baptiste a pu commencer le suivant).
   if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of document.querySelectorAll("#ag-in")) { ta.value = ""; grandir(ta); } }
   s.enCours = { texte: t, images: imgs.map((i) => ({ url: i.url, media_type: i.media_type })), ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
@@ -624,12 +634,20 @@ async function envoyer(msg) {
   let echec = false, arrete = false;
   try {
     const r = c.type === "ecran" ? await agentApi.envoyerEcran(c.view, t, ecran, onEtape, images) : await agentApi.envoyer(c.type, c.id, t, onEtape, images);
+    // Réponse déjà affichée depuis le fil relu (connexion coupée puis retrouvée) : rien à refaire.
+    if (s.tour !== tour) return;
     s.fil = r.fil; s.info = r;
     if (r.reponse?.id && s.etapes.length) ETAPES.set(r.reponse.id, s.etapes.slice());
     if (r.reponse?.statut === "erreur") echec = true;
     if (r.reponse?.statut === "arrete") arrete = true;
     if (r.ecrit) ficheModifiee();
-  } catch (e) { s.err = e.message || "L'agent n'a pas pu répondre."; echec = true; }
+  } catch (e) {
+    if (s.tour !== tour) return;
+    // Connexion coupée (application en arrière-plan, écran verrouillé, réseau) : l'échange continue sur le serveur.
+    // Pas de message d'erreur ; le fil est relu jusqu'à la réponse.
+    if (coupure(e)) { s.coupe = true; s.envoi = { texte: t, images: imgs }; s.attente = ATTENTE_COUPEE; if (cible().key === c.key) paint(); suivre(c, s); return; }
+    s.err = e.message || "L'agent n'a pas pu répondre."; echec = true;
+  }
   arrete = arrete || s.arret;
   // Échec : le texte et les images reviennent dans la saisie.
   if (echec) revenir(s, { texte: t, images: imgs });
@@ -640,6 +658,142 @@ async function envoyer(msg) {
   if (echec) charger(c, true, true);
   if (suite) envoyer(suite);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Échange détaché de la connexion (09/12/2026, branche notifications-agent-fini-2026-12-09). Le serveur va au bout
+// de l'échange même si la page perd la connexion (application en arrière-plan, écran verrouillé, réseau coupé). La
+// page relit alors le fil jusqu'à la réponse : au retour au premier plan, sur le message « agent-fini » du service
+// worker (notification de fin), et toutes les quelques secondes. Pas de message d'erreur si le serveur a fini.
+
+const ATTENTE_COUPEE = "Connexion coupée. L'agent continue, sa réponse s'affichera ici.";
+const idMax = (fil) => (Array.isArray(fil) ? fil : []).reduce((m, e) => Math.max(m, Number(e.id) || 0), 0);
+/** Connexion coupée pendant l'échange (api.js, code « coupe ») : la demande est partie, le serveur la traite. */
+const coupure = (e) => !!e && e.status === 0 && e.code === "coupe";
+const relireFil = (c) => c.type === "ecran" ? agentApi.filEcran(c.view) : agentApi.fil(c.type, c.id);
+
+/**
+ * Suit un échange dont la réponse n'est pas (ou plus) attendue par la connexion : relit le fil jusqu'à ce que le serveur
+ * n'ait plus de demande en cours. `vite` : relecture tout de suite (retour au premier plan, notification de fin).
+ */
+function suivre(c, s, vite = false) {
+  if (!s.busy) return;
+  if (s.suivi) { if (vite) { clearTimeout(s.suivi.timer); s.suivi.pas(); } return; }
+  const tour = s.tour;
+  const suivi = s.suivi = { t0: Date.now(), vides: 0, timer: 0, enVol: false, pas: null };
+  suivi.pas = async () => {
+    if (suivi.enVol) return;
+    if (!s.busy || s.tour !== tour || s.suivi !== suivi) { if (s.suivi === suivi) s.suivi = null; return; }
+    suivi.enVol = true;
+    let r = null;
+    try { r = await relireFil(c); } catch { /* encore hors réseau */ }
+    suivi.enVol = false;
+    if (!s.busy || s.tour !== tour || s.suivi !== suivi) return;
+    if (r && Array.isArray(r.fil)) {
+      const nouveaux = r.fil.filter((e) => Number(e.id) > (s.avant || 0));
+      if (!r.enCours && nouveaux.length) { s.suivi = null; conclure(c, s, r); return; }
+      // Rien n'est arrivé au serveur (coupure avant l'envoi) : après trois relectures, le message revient dans la saisie.
+      if (!r.enCours && !nouveaux.length && s.coupe && ++suivi.vides >= 3) { s.suivi = null; abandonner(c, s, r); return; }
+    }
+    if (Date.now() - suivi.t0 > 10 * 60_000) { s.suivi = null; abandonner(c, s, r); return; }
+    suivi.timer = setTimeout(suivi.pas, s.coupe ? 4000 : 6000);
+  };
+  suivi.pas();
+}
+
+/** Le serveur a fini : le fil relu remplace l'attente, comme si la réponse était arrivée par la connexion. */
+function conclure(c, s, r) {
+  s.tour = (s.tour || 0) + 1; // la connexion, si elle revient, est ignorée
+  const rep = [...r.fil].reverse().find((e) => e.auteur === "agent" && Number(e.id) > (s.avant || 0));
+  s.fil = r.fil; s.info = r; s.err = "";
+  if (rep?.id && s.etapes.length) ETAPES.set(rep.id, s.etapes.slice());
+  s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = []; s.coupe = false; s.envoi = null; s.serveur = false;
+  const suite = finEchange(s, !!rep && rep.statut === "ok");
+  ficheModifiee();
+  if (cible().key === c.key) paint(true);
+  // Les actions de la réponse sont rangées juste après elle : une relecture un peu plus tard les montre toutes.
+  setTimeout(() => charger(c, true, true), 3000);
+  if (suite) envoyer(suite);
+}
+
+/** Rien n'est arrivé au serveur, ou plus de nouvelles après dix minutes : l'échange est rendu comme un échec. */
+function abandonner(c, s, r) {
+  s.tour = (s.tour || 0) + 1;
+  if (r && Array.isArray(r.fil)) { s.fil = r.fil; s.info = r; }
+  const arrive = r && Array.isArray(r.fil) && r.fil.some((e) => Number(e.id) > (s.avant || 0));
+  if (s.envoi && !arrive) revenir(s, s.envoi);
+  s.err = arrive ? "Pas de réponse de l'agent pour l'instant. Le fil se relit à ton prochain retour ici."
+    : "La demande n'est pas arrivée au serveur. Vérifie ta connexion, ton message est revenu dans la saisie.";
+  s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = []; s.coupe = false; s.envoi = null;
+  finEchange(s, false);
+  if (cible().key === c.key) paint(true);
+}
+
+/** Clé de fil → cible connue (fil déjà ouvert), sinon déduite pour un écran ou un mail. */
+function cibleDe(key) {
+  const s = F.get(key);
+  if (s?.c) return s.c;
+  if (cible().key === key) return cible();
+  if (key.startsWith("ecran:")) return { type: "ecran", key, view: key.slice(6), route: key.slice(6), fiche: null };
+  if (key.startsWith("mail:")) return { type: "mail", key, id: key.slice(5), fiche: null, mail: true };
+  return null;
+}
+
+/** L'agent a fini sur ce fil (message du service worker) : la réponse s'affiche, connexion coupée ou pas. */
+function agentFini(key) {
+  const s = F.get(key);
+  if (!s) return;
+  const c = cibleDe(key);
+  if (s.busy) { if (c && (s.coupe || document.visibilityState === "visible")) suivre(c, s, true); return; }
+  if (c) charger(c, true, true); else s.fil = null; // relu à son prochain affichage
+}
+
+/** Retour au premier plan : chaque échange en route est vérifié tout de suite (la connexion a pu être gelée). */
+function auPremierPlan() {
+  if (document.visibilityState !== "visible") return;
+  for (const [key, s] of F) {
+    const c = s.c || cibleDe(key);
+    if (!c) continue;
+    if (s.busy) suivre(c, s, true);
+    else if (s.serveur) charger(c, true, true);
+  }
+}
+
+/**
+ * Toucher sur la notification de fin : l'onglet Agent de la fiche (ou le panneau de l'écran) s'ouvre sur la réponse,
+ * dès que la fiche est affichée.
+ */
+function ouvrirAgent(key, delai = 8000) {
+  const t0 = Date.now();
+  const essai = () => {
+    const c = cible();
+    // key null : la fiche ou l'écran de l'adresse, une fois affiché (nouvelle fenêtre).
+    const fiche = !!(location.hash || "").split("/")[2];
+    const pret = key ? c.key === key && (c.type === "ecran" || !!sideHost()) : fiche ? c.type !== "ecran" && !!sideHost() : !!$(".top h1");
+    if (pret) { allerAuFil(); paint(); return; }
+    if (Date.now() - t0 < delai) setTimeout(essai, 150);
+  };
+  setTimeout(essai, 50);
+}
+
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", auPremierPlan);
+if (typeof navigator !== "undefined" && navigator.serviceWorker) {
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    const m = e.data || {};
+    if (typeof m.fil !== "string") return;
+    if (m.type === "agent-fini") agentFini(m.fil);
+    else if (m.type === "ouvrir-agent") ouvrirAgent(m.fil);
+  });
+}
+// Nouvelle fenêtre ouverte par un toucher sur la notification de fin : ?agent=1, retiré de l'adresse.
+try {
+  const u = new URL(location.href);
+  if (u.searchParams.has("agent")) {
+    u.searchParams.delete("agent");
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    const viser = () => ouvrirAgent(null, 15000);
+    if (document.readyState === "complete") setTimeout(viser, 300); else addEventListener("load", () => setTimeout(viser, 300));
+  }
+} catch { /* adresse illisible */ }
 
 /** Fin d'un échange : le message en attente est rendu pour partir (succès) ou revient dans la saisie (échec, arrêt). */
 function finEchange(s, ok) {
@@ -730,13 +884,20 @@ function etapeRecue(c, s) {
 async function cloreFil(neuf) {
   const c = cible(), s = st(c.key);
   if (s.busy || c.type === "ecran" || c.type === "mail") return;
-  s.busy = true; s.arret = false; s.err = ""; s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; paint();
+  s.busy = true; s.arret = false; s.err = ""; s.serveur = false; s.coupe = false; s.c = c; s.envoi = null;
+  s.avant = idMax(s.fil); const tour = s.tour = (s.tour || 0) + 1;
+  s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; paint();
   try {
     const r = await agentApi.clore(c.type, c.id, neuf, etapeRecue(c, s));
+    if (s.tour !== tour) return;
     s.fil = r.fil; s.info = r;
     if (r.reponse?.id && s.etapes.length) ETAPES.set(r.reponse.id, s.etapes.slice());
     if (r.ecrit) ficheModifiee();
-  } catch (e) { s.err = e.message || "La clôture n'a pas abouti."; }
+  } catch (e) {
+    if (s.tour !== tour) return;
+    if (coupure(e)) { s.coupe = true; s.attente = ATTENTE_COUPEE; if (cible().key === c.key) paint(); suivre(c, s); return; }
+    s.err = e.message || "La clôture n'a pas abouti.";
+  }
   const ok = !s.err && !s.arret;
   s.busy = false; s.arret = false; s.attente = ""; s.etapes = [];
   // Un message tapé pendant la clôture part ensuite, ou revient dans la saisie si elle n'a pas abouti.

@@ -97,10 +97,11 @@ export async function callFlux(fn, path, body, onEtape) {
     }
     ligne(reste + dec.decode());
   } catch {
-    throw new ApiError(0, "network", "La connexion a été coupée pendant l'échange. Réessaie dans un instant.");
+    // Code « coupe » (09/12/2026) : la demande est partie, le serveur va au bout de l'échange ; la page relit le fil.
+    throw new ApiError(0, "coupe", "La connexion a été coupée pendant l'échange. Réessaie dans un instant.");
   }
   if (erreur) throw new ApiError(erreur.status ?? 500, erreur.code ?? "http", erreur.message ?? "L'agent n'a pas pu répondre.");
-  if (!fin) throw new ApiError(0, "network", "La connexion a été coupée pendant l'échange. Réessaie dans un instant.");
+  if (!fin) throw new ApiError(0, "coupe", "La connexion a été coupée pendant l'échange. Réessaie dans un instant.");
   return fin;
 }
 
