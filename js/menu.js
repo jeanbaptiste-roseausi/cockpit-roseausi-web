@@ -2,7 +2,7 @@
 //
 // Préférence « menu_telephone » = { ordre: [id de vue…], barre: [id de vue…] } :
 //   - ordre : toutes les vues, dans l'ordre choisi ;
-//   - barre : les vues de la barre du bas (4 au plus), affichées dans l'ordre de « ordre » ;
+//   - barre : les vues de la barre du bas (5 au plus depuis le 08/12/2026, 4 avant), affichées dans l'ordre de « ordre » ;
 //   - les autres vont dans « Plus », dans l'ordre de « ordre ».
 // Gardée dans la base du cockpit (fonction reglages) pour suivre Jean-Baptiste d'un navigateur à l'autre et dans
 // l'appli installée ; copie locale (localStorage) pour l'affichage immédiat au démarrage. La base l'emporte.
@@ -13,7 +13,7 @@ import { esc, ic, toast } from "./ui.js";
 
 const CLE = "menu_telephone";
 const LOCAL = "cockpit.menuTelephone";
-export const BARRE_MAX = 4;
+export const BARRE_MAX = 5;
 export const MSG_PLEIN = `La barre du bas garde au plus ${BARRE_MAX} onglets, plus la loupe « Chercher » et « Plus ». Retire d'abord un onglet de la barre.`;
 
 let VUES = [];          // objets vue, dans l'ordre de VIEWS (app.js)
@@ -21,7 +21,7 @@ let DEFAUT = [];        // onglets par défaut de la barre (MOB_TABS)
 let surChange = () => {};
 let pref = lireLocal(); // { ordre, barre } ou null (par défaut)
 let hote = null;        // carte de Réglages, quand elle est affichée
-let message = "";       // message de la carte (refus d'un cinquième onglet, échec d'enregistrement)
+let message = "";       // message de la carte (refus d'un sixième onglet, échec d'enregistrement)
 
 function lireLocal() {
   try { const o = JSON.parse(localStorage.getItem(LOCAL) || "null"); return o && typeof o === "object" ? o.valeur ?? null : null; }

@@ -777,6 +777,14 @@ a.arow:hover .an { color: var(--teal-strong); }
   #tabbar button { position: relative; }
   #tabbar .nbadge { position: absolute; top: 0; left: 55%; font-size: 10px; min-width: 18px; padding: 0 5px; line-height: 15px; }
 }
+/* Barre à 5 onglets réglables, plus « Chercher » et « Plus » (08/12/2026) : 7 boutons, environ 53 px chacun à 375 px.
+   Sous 430 px, libellés en 10 px sans coupure, icônes en 20 px, pastille un peu plus à droite. */
+@media (max-width: 430px) {
+  #tabbar.serre { padding-left: 2px; padding-right: 2px; }
+  #tabbar.serre button { font-size: 10px; letter-spacing: -.1px; white-space: nowrap; min-width: 0; padding-left: 1px; padding-right: 1px; }
+  #tabbar.serre .ic { width: 20px; height: 20px; }
+  #tabbar.serre .nbadge { left: 56%; font-size: 9.5px; min-width: 16px; padding: 0 4px; line-height: 14px; }
+}
 }
 
 /* ---- Parcours réseau en lignes (26/11/2026, artefact 1795698879-79f6) ---- */
