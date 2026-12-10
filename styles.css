@@ -722,7 +722,24 @@ a.arow:hover .an { color: var(--teal-strong); }
 .wk { font: 700 11.5px var(--font-body); text-transform: uppercase; letter-spacing: 1.5px; color: var(--ink-subtle); margin: 18px 0 8px; }
 .wk:first-child { margin-top: 4px; }
 .calnav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-.calnav h2 { min-width: 0; flex: 1; font-size: 20px; }
+.calnav h2 { min-width: 0; flex: 1; font-size: 20px; order: 1; }
+.calnav .count { order: 2; }
+.calnav > .btn { order: 3; }
+.calnav .t-court { display: none; }
+/* En-tête de semaine sur téléphone (10/12/2026) : flèche, titre court sur une ligne et centré, flèche ; comptage en
+   petit sur sa propre ligne, puis « Cette semaine ». */
+@media (max-width: 900px) {
+  .calnav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 8px; justify-items: center; }
+  .calnav h2 { order: 0; grid-column: 2; grid-row: 1; font-size: 19px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; text-align: center; }
+  .calnav .cn-prev { grid-column: 1; grid-row: 1; }
+  .calnav .cn-next { grid-column: 3; grid-row: 1; }
+  .calnav .count { grid-column: 1 / -1; font-size: 12.5px; text-align: center; }
+  .calnav > .btn { grid-column: 1 / -1; }
+  .calnav .t-long { display: none; }
+  .calnav .t-court { display: inline; }
+  /* Phrases d'explication grises masquées sur téléphone (10/12/2026) ; les messages d'état restent. */
+  .explic { display: none; }
+}
 .iconbtn.flip { transform: scaleX(-1); }
 .cal-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-card); }
 .cal { display: grid; grid-template-columns: 52px repeat(var(--days), minmax(110px, 1fr)); min-width: calc(52px + var(--days) * 110px); position: relative; }
@@ -1511,10 +1528,19 @@ body.prep-on { overflow: hidden; }
 
 /* À venir du Journal (07/12/2026) : agenda P&C, une ligne par événement, sans défilement latéral sur téléphone. */
 .chip.agpc { background: var(--st-violet-bg); border-color: var(--st-violet-bg); color: var(--st-violet); }
-[data-avenir] .row.avr { cursor: pointer; text-decoration: none; color: inherit; min-width: 0; }
-[data-avenir] .row.avr .rm { min-width: 0; }
-[data-avenir] .row.avr .rt { overflow-wrap: anywhere; }
-[data-avenir] .lane:first-of-type { margin-top: 4px; }
+.row.avr { cursor: pointer; text-decoration: none; color: inherit; min-width: 0; }
+.row.avr .rm { min-width: 0; }
+.row.avr .rt { overflow-wrap: anywhere; }
+[data-avenir] .lane:first-of-type, [data-avenir-passe] .lane:first-of-type { margin-top: 4px; }
+/* Vue Liste, aujourd'hui d'abord (10/12/2026) : événement terminé grisé, boutons pleine largeur qui déplient. */
+.row.avr.fini { opacity: .6; }
+.chip.fini { background: var(--surface-alt); color: var(--ink-muted); }
+.plier { appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; margin: 12px 0; padding: 10px 16px;
+  border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--ink); font: 700 15px var(--font-body); text-align: left; cursor: pointer; }
+.plier:hover:not([data-force]) { border-color: var(--teal); }
+.plier[data-force] { cursor: default; }
+.plier .plier-chev { flex: none; transition: transform .15s; }
+.plier[aria-expanded="true"] .plier-chev { transform: rotate(180deg); }
 
 /* Couleur propre à chaque projet (07/12/2026, web/js/couleurs.js) : liseré --pjc, fond teinté --pjc-bg, texte à l'encre
    du thème. Teintes choisies pour un contraste d'au moins 4,5 entre l'encre et le fond, en clair comme en sombre. */
