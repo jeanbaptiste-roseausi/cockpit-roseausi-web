@@ -1,6 +1,7 @@
 // Lot 5b (26/11/2026) : liaison Google, Réglages, À traiter, et blocs Google partagés (Ma journée, Journal,
 // fiche Contact). Chaque bloc Google se charge à part et dit sa source et son heure de lecture : une panne de
 // Google n'empêche pas le reste de la page de s'afficher. Rien ne s'envoie depuis le cockpit.
+import { monterCartePilotage } from "./pilotage.js";
 import { croixAnnuler } from "./annuler.js";
 import { googleApi, googleAuthApi, journeeApi, journalApi } from "./api.js";
 import { esc, ic, fd, toast } from "./ui.js";
@@ -181,7 +182,8 @@ export const reglagesView = {
   // Cartes sous la liaison Google : « Menu du téléphone » (28/11/2026), « Agents » (plafond mensuel, 30/11/2026),
   // « Automates » (santé des tâches programmées, 01/12/2026), « Notifications » (activités du jour sur le téléphone,
   // 09/12/2026), puis « Appli » (Installer, encart iPhone).
-  async mount(c) { c.innerHTML = `<div></div><div></div><div></div><div></div><div></div><div></div>`; rHost = c.children[0]; monterCarteMenu(c.children[1]); monterCartePlafond(c.children[2]); monterCarteAutomates(c.children[3]); monterCarteNotifications(c.children[4]); monterCarteAppli(c.children[5]); renderR(); await loadR(); },
+  // Pilotage (11/12/2026) : objectif mensuel, tarif de référence et capacité, après « Agents ».
+  async mount(c) { c.innerHTML = `<div></div><div></div><div></div><div></div><div></div><div></div><div></div>`; rHost = c.children[0]; monterCarteMenu(c.children[1]); monterCartePlafond(c.children[2]); monterCartePilotage(c.children[3]); monterCarteAutomates(c.children[4]); monterCarteNotifications(c.children[5]); monterCarteAppli(c.children[6]); renderR(); await loadR(); },
   open() {}, close() {},
   reload: () => loadR(),
 };

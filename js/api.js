@@ -299,6 +299,12 @@ export const reglagesApi = {
   agents: () => call("reglages", "/agents"),
 };
 
+// Pilotage, plan de charge (11/12/2026) : charge d'une fenêtre (9, 12 ou 18 mois), écriture d'une case.
+export const pilotageApi = {
+  charge: (debut, mois) => call("pilotage", `/charge?debut=${encodeURIComponent(debut)}&mois=${encodeURIComponent(mois)}`),
+  ecrire: (body) => call("pilotage", "/charge", { method: "PUT", body }),
+};
+
 // Notifications des activités du jour sur le téléphone (09/12/2026).
 export const notificationsApi = {
   clePublique: () => call("notifications", "/cle-publique"),

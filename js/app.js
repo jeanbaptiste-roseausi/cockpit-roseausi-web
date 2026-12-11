@@ -3,6 +3,7 @@
 // #/contacts/new, #/contacts/new/piste/<id de la piste> (création d'un contact, 26/11/2026),
 // #/todo/new/projet/<id du projet>, #/todo/new/piste/<id de la piste> (lot 2, suite), #/projets, #/projets/<id>, #/pistes, #/pistes/<id> (lot 2), #/reseau/carte (Mises en lien),
 // #/activites, #/activites/<id> (activités planifiées, 08/12/2026),
+// #/pilotage, #/pilotage/charge (onglets de l'écran Pilotage, 11/12/2026, sans fiche),
 // #/journee (accueil), #/ensemble, #/journal, #/journal/<id> (lot 5a), #/a-traiter, #/reglages (lot 5b ; retour de Google
 // en ?google=<issue>#/reglages), #/echange/mail/<fil Gmail>, #/echange/rdv/<id>, #/echange/linkedin/<id> (08/12/2026).
 // Refonte Pistes, lot 4 (04/12/2026) : #/reseau sans mode, ou en mode Parcours (#/reseau/parcours), ouvre #/pistes
@@ -19,6 +20,7 @@ import { journalView, bindJournalEvents, bindJournalDrawerEvents } from "./journ
 import { aTraiterView, reglagesView, bindGoogleEvents, lireIssueGoogle } from "./google.js";
 import { bindMailEvents } from "./mail.js";
 import { echangeView, bindEchangesEvents } from "./echanges.js";
+import { pilotageView } from "./pilotage.js";
 import { activitesView, chargerListe as chargerActivites, compteParGroupe, suivreActivites } from "./activites.js";
 import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
@@ -37,7 +39,8 @@ import { configurerAriane, bindAriane, arianeFiche, arianeZero, vueDepart } from
 // journée, et Réglages (liaison Google) en dernier. L'entrée grisée « Mails » est retirée : les mails sont dans
 // À traiter, Ma journée, le Journal et la fiche Contact.
 // Activités planifiées, lot A (08/12/2026) : écran Activités après À traiter (« Plus » sur téléphone).
-const VIEWS = [journeeView, aTraiterView, activitesView, ensembleView, pistesView, contactsView, journalView, projetsView, todoView, reglagesView];
+// Pilotage P1 (11/12/2026) : écran Pilotage après Vue d'ensemble (« Plus » sur téléphone, réglable vers la barre).
+const VIEWS = [journeeView, aTraiterView, activitesView, ensembleView, pilotageView, pistesView, contactsView, journalView, projetsView, todoView, reglagesView];
 /** Vues atteignables par l'adresse : celles du menu, plus les Mises en lien et les fiches d'échange (#/echange/<canal>/<id>, 08/12/2026). */
 const ROUTES = [...VIEWS, reseauView, echangeView];
 const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
@@ -198,6 +201,9 @@ function route() {
     else if (!id || !UUID.test(id)) { parcoursDansPistes(); return; }
   }
   const v = ROUTES.find((x) => x.id === view) ?? VIEWS[0];
+  // Onglet d'un écran (#/pilotage/charge, 11/12/2026) : pas de fiche, l'écran affiche l'onglet.
+  const onglet = id && v.sousAdresse?.(id) ? id : null;
+  if (onglet) id = undefined;
   // Écran affiché avant cette adresse : départ du fil si une première fiche s'ouvre.
   const ecran = $("#drawer").classList.contains("on") ? null : current?.id;
   // Le fil d'abord : une fiche ou un écran qui échoue à s'afficher ne le laisse pas en retard sur l'adresse.
@@ -209,6 +215,7 @@ function route() {
     seenAt[v.id] = Date.now();
     refreshBadges();
   }
+  if (onglet) v.onglet?.(onglet);
   if (id) {
     if (id === "new" && v.openNew) openDrawer(() => v.openNew(extra, extra2));
     else openDrawer(() => v.open(id, extra));

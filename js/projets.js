@@ -156,7 +156,7 @@ function renderDrawer() {
     </div>
     ${full && (p.themesListe || []).length ? `<section class="sec"><h2>Timeline par initiative${og("projets", "timeline")} <span class="count">${p.themesListe.length}</span></h2>${timelineHTML(p)}</section>` : ""}
     ${full && p.interlocuteurs.length ? `<section class="sec"><h2>Interlocuteurs${og("projets", "interlocuteurs")}</h2><div class="chips">${p.interlocuteurs.map((c) => `<a class="chip pers" href="#/contacts/${c.id}">${av({ nom: c.nom, type: "Personne" }, "xs")}${esc(c.nom)}</a>`).join("")}</div><p class="small muted" style="margin-top:8px">Contacts cités dans les derniers échanges et les tâches ouvertes.</p></section>` : ""}
-    ${budgetSection(p)}
+    ${budgetSection(p, full, o)}
     ${infoSection(p, full)}
     <p class="small muted">${o.synchro ? syncSpan(o.synchro, true) : "Lu dans Notion"}${p.contexteIndisponible ? ". Page Contexte, opportunités et thèmes non lus : Notion ne répond pas" : ""}. Fiche modifiée le ${esc(new Date(p.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}${p.contexte?.modifie ? ` ; page Contexte modifiée le ${esc(new Date(p.contexte.modifie).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}` : ""}.</p>`);
 }
@@ -202,7 +202,7 @@ async function remettreCouleur(id, avant) {
 const OGK = { "Consommé": "Consommé (%)", "Heures": "Heures consommées", "Mois en cours": "Jours du mois", "Jours vendus": "Jours vendus", "Plafond": "Plafond (j)",
   "Palier déjà alerté": "Palier budget alerté", "Début réel": "Date de début Réelle ", "Date prévisionnelle": "Date prévisionnelle", "Responsable": "Responsable",
   "Hors périmètre ouverts": "Hors périmètre ouverts", "Dernière activité": "Dernière activité", "Météo hebdo": "Météo hebdo", "Projet Toggl": "Projet Toggl",
-  "Opportunités": "💶 Opportunités", "Initiatives": "Thèmes" };
+  "Opportunités": "💶 Opportunités", "Initiatives": "Thèmes", "Montant vendu HT": "Montant vendu HT", "TJ vendu": "TJ vendu", "Mode de facturation": "Mode de facturation" };
 const n1 = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
 const NR = (labels) => labels.length ? `<p class="nr">Non renseigné dans Notion : ${labels.join(", ")}.</p>` : "";
 
@@ -215,7 +215,54 @@ function budgetHint(b) {
   return "écrit par Budget missions";
 }
 
-function budgetSection(p) {
+// Pilotage P1 (11/12/2026) : Montant vendu HT, TJ vendu et Mode de facturation, lus et modifiés depuis la fiche.
+// Écrits dans Notion par la fonction projets (puis le miroir), avec « Annuler » 6 secondes. Le plan de charge prend le
+// TJ vendu de la mission pour son chiffre d'affaires.
+const VENTE = [["Montant vendu HT", "montantVenduHT", "€ HT"], ["TJ vendu", "tjVendu", "€ HT par jour"]];
+function venteLignes(p, full, o, line) {
+  const b = p.budget;
+  if (!("tjVendu" in b)) return; // fonction projets pas encore à jour
+  const busy = o?.saving ? "disabled" : "";
+  for (const [n, k, u] of VENTE) {
+    const v = b[k];
+    if (full && canEdit(n)) line(n, `<span class="pv-l"><input class="inp pv-in" type="number" inputmode="decimal" min="0" step="any" data-pvente="${esc(n)}" value="${v ?? ""}" placeholder="Vide" aria-label="${esc(n)}" ${busy}><span class="small muted">${u}</span></span>`, n);
+    else line(n, v != null ? `${eur(v)}${k === "tjVendu" ? " par jour" : ""}` : `<span class="muted">Vide</span>`, n);
+  }
+  const mode = b.modeFacturation;
+  const modes = S.options?.modesFacturation?.length ? S.options.modesFacturation : ["Forfait", "Régie plafonnée", "Régie", "Abonnement mensuel"];
+  if (full && canEdit("Mode de facturation")) line("Mode de facturation", `<select class="sel pv-in" data-pvente="Mode de facturation" aria-label="Mode de facturation" ${busy}><option value="">Non renseigné</option>${(mode && !modes.includes(mode) ? [mode, ...modes] : modes).map((m) => `<option ${m === mode ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`, "Mode de facturation");
+  else line("Mode de facturation", mode ? esc(mode) : `<span class="muted">Non renseigné</span>`, "Mode de facturation");
+}
+
+/** Une propriété de vente changée dans la fiche : écrite dans Notion, avec Annuler. */
+async function choisirVente(n, brut) {
+  const o = S.open, p = o?.p;
+  if (!p || o.saving) return;
+  const k = n === "Mode de facturation" ? "modeFacturation" : VENTE.find((x) => x[0] === n)?.[1];
+  if (!k) return;
+  const avant = p.budget?.[k] ?? null;
+  let v = String(brut ?? "").trim();
+  if (k !== "modeFacturation") {
+    v = v === "" ? null : Number(v.replace(",", "."));
+    if (v != null && (!Number.isFinite(v) || v < 0)) { toast(`« ${n} » : un montant positif en euros.`, "err"); renderDrawer(); return; }
+  } else v = v || null;
+  if (v === avant) return;
+  const id = o.id;
+  o.saving = true; renderDrawer();
+  try {
+    await applyUpdate({ [n]: v });
+    toastUndo(`${n} enregistré dans Notion.`, async () => {
+      try {
+        if (S.open?.id === id) { S.open.saving = true; renderDrawer(); await applyUpdate({ [n]: avant }); S.open.saving = false; renderDrawer(); }
+        else await projetsApi.update(id, { [n]: avant });
+        toast(`${n} remis comme avant.`);
+      } catch (e) { if (S.open) S.open.saving = false; renderDrawer(); toast(e.message, "err"); }
+    });
+  } catch (e) { toast(e.message, "err"); }
+  finally { o.saving = false; renderDrawer(); }
+}
+
+function budgetSection(p, full = false, o = null) {
   const b = p.budget;
   const rows = [], missing = [];
   const line = (lab, val, k = OGK[lab]) => rows.push(`<dt>${lab}${k ? og("projets", k) : ""}</dt><dd>${val}</dd>`);
@@ -235,6 +282,7 @@ function budgetSection(p) {
   if (b.joursVendus != null) line("Jours vendus", `${n1(b.joursVendus)} j`); else missing.push("jours vendus");
   if (b.plafondJours != null) line("Plafond", `${n1(b.plafondJours)} j`); else missing.push("plafond");
   if (b.palierAlerte) line("Palier déjà alerté", esc(b.palierAlerte)); else missing.push("palier budget alerté");
+  venteLignes(p, full, o, line);
   return `<section class="sec"><h2>Budget</h2>${rows.length ? `<dl class="kv">${rows.join("")}</dl>` : ""}${NR(missing)}</section>`;
 }
 
@@ -525,6 +573,7 @@ export function bindProjetsDrawerEvents(root) {
     if (!ownsDrawer("projets")) return;
     if (e.target.dataset?.thnone) { S.thNone = e.target.checked; renderDrawer(); }
     if (e.target.dataset?.pcouleur) choisirCouleur(e.target.value);
+    if (e.target.dataset?.pvente) choisirVente(e.target.dataset.pvente, e.target.value);
   });
   root.addEventListener("keydown", (e) => {
     if (!ownsDrawer("projets")) return;
