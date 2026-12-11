@@ -8,8 +8,8 @@ import { journalApi, googleApi, projetsApi } from "./api.js";
 import { interRow } from "./journee.js";
 import { jetonsHTML } from "./jetons.js";
 import { gread, gstate, gsrc, filRow, jourLabel, agendaChip, agendasNonLus } from "./google.js";
-import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
-import { attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, prepaParmi, suivrePrepas } from "./preparation.js";
+import { contenuHTML, bindContenu, oublierBlocs, boutonEditer, editionOuverte } from "./contenu.js";
+import { AIDE_PREPARATION, attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, prepaParmi, suivrePrepas } from "./preparation.js";
 import { classeCouleur, couleurDe, retenirCouleurs } from "./couleurs.js";
 import { ppTxt, ppLink, ppBtn, ppBand, saFold } from "./props.js";
 import { setTaskEtat } from "./todo.js";
@@ -540,7 +540,7 @@ function zonePrep(o, e) {
   if (!p.modifiable) return `<h3 class="sh">Préparation</h3><p class="small muted">${esc(p.raison || "")}</p>${crHTML(o, e)}`;
   return `<div class="prep-zone"><h3 class="sh jprep-h">Préparation <span class="chip prepa">Prépa</span></h3>
     <p class="small muted">La réunion n'a pas encore eu lieu. Après la réunion, la synchro Plaud de la nuit complète cette carte avec le compte rendu.</p>
-    <label class="sr" for="jprep-x">Texte de préparation</label><textarea id="jprep-x" data-jprep rows="12" spellcheck="true" ${S.busy ? "disabled" : ""}>${esc(p.brouillon ?? p.texte)}</textarea>
+    <label class="sr" for="jprep-x">Texte de préparation</label><textarea id="jprep-x" data-jprep rows="12" spellcheck="true" placeholder="${esc(AIDE_PREPARATION)}" ${S.busy ? "disabled" : ""}>${esc(p.brouillon ?? p.texte)}</textarea>
     <div class="mfoot"><button class="btn sm pri" data-jact="prep-save" ${S.busy || !p.sale ? "disabled" : ""}>${S.busy ? "Enregistrement…" : "Enregistrer"}</button>
       <button class="btn sm" data-jact="prep-reset" ${S.busy || !p.sale ? "disabled" : ""}>Revenir au texte enregistré</button></div></div>`;
 }
@@ -564,8 +564,19 @@ function sectionsTenue(o, e) {
   return parts.length ? parts.join("") : null;
 }
 
+// Synthèse modifiable (11/12/2026) : hors carte Prépa pas encore tenue, « Éditer » ouvre sur place l'éditeur Markdown
+// de l'onglet Détail (contenu.js, même entrée, même route). Ouvert, il remplace la tête de l'onglet (sections de la
+// carte tenue ou compte rendu) ; Enregistrer, Fermer ou Échap redessinent la Synthèse. Un seul éditeur à la fois :
+// changer d'onglet est un clic en dehors (il enregistre, ou referme s'il n'y a rien de changé).
+function teteSynthese(o, e) {
+  if (e.prepaNonTenue) return zonePrep(o, e);
+  if (editionOuverte(o.id)) return contenuHTML(o.contenu, { entree: o.id, url: e.url, erreur: o.cErr, edit: true });
+  const lecture = (e.prepa && sectionsTenue(o, e)) || `<h3 class="sh">Compte rendu</h3>${crHTML(o, e)}`;
+  return `${boutonEditer(o.contenu, { entree: o.id })}${lecture}`;
+}
+
 function synthese(o, e, pj, pi, acts, when) {
-  const tete = e.prepaNonTenue ? zonePrep(o, e) : e.prepa ? (sectionsTenue(o, e) ?? `<h3 class="sh">Compte rendu</h3>${crHTML(o, e)}`) : `<h3 class="sh">Compte rendu</h3>${crHTML(o, e)}`;
+  const tete = teteSynthese(o, e);
   return `${tete}
     ${suggestions(e)}
     ${acts.length ? `<h3 class="sh">Actions issues <button class="lnk" data-jsec="actions">${acts.length}</button></h3><div class="list">${acts.slice(0, 4).map(taskRow).join("")}</div>` : ""}
@@ -579,7 +590,7 @@ function compteRendu(o, e) {
   const lu = c?.lu_le ? new Date(c.lu_le).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", " h ") : null;
   const edit = !e.prepaNonTenue;
   const sous = c?.suivies?.length;
-  return `<p class="small muted dtl-h">${edit && !sous ? "Corps de la page Notion de l'échange. « Éditer » ouvre le texte en Markdown." : e.prepaNonTenue ? "La préparation se modifie dans la Synthèse, le reste dans Notion." : "Corps lu dans une sous-page, il se modifie dans Notion."} <a href="${esc(e.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a></p>
+  return `<p class="small muted dtl-h">${edit && !sous ? "Corps de la page Notion de l'échange. « Éditer » ouvre le texte en Markdown, ici ou dans la Synthèse." : e.prepaNonTenue ? "La préparation se modifie dans la Synthèse, le reste dans Notion." : "Corps lu dans une sous-page, il se modifie dans Notion."} <a href="${esc(e.url)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Ouvrir dans Notion</a></p>
     ${contenuHTML(o.contenu, { entree: o.id, url: e.url, erreur: o.cErr, edit })}
     <p class="small muted" style="margin-top:14px">${c ? `Lu dans Notion à ${esc(lu)}${sous ? `, dans ${c.suivies.length > 1 ? "les sous-pages" : "la sous-page"} ${c.suivies.map((x) => `« ${esc(x.titre)} »`).join(", ")}` : ""}. ` : ""}
       <button class="lnk" data-jact="relire">Relire dans Notion</button> · <a href="${esc(e.url)}" target="_blank" rel="noopener">Ouvrir la page</a></p>`;

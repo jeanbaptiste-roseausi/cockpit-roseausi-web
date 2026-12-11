@@ -1,5 +1,6 @@
 // Préparer une réunion (04/12/2026). Formulaire partagé par Ma journée (rendez-vous, prochain rendez-vous), le
-// Journal, les fiches projet et contact : titre, date et heure, projet, contacts, piste, texte prérempli d'un gabarit.
+// Journal, les fiches projet et contact : titre, date et heure, projet, contacts, piste, texte de préparation.
+// 11/12/2026 : la zone Préparation s'ouvre vide (aide grisée en placeholder, jamais enregistrée), plus de gabarit.
 // L'enregistrement crée dans Notion une carte du Journal de bord taguée « Prépa » (fonction journal), puis la fiche de
 // la carte s'ouvre. La synchro Plaud de nuit la reconnaît et la complète après la réunion.
 //
@@ -9,8 +10,8 @@ import { journalApi } from "./api.js";
 import { jetonsHTML } from "./jetons.js";
 import { $, esc, ic, nrm, toast } from "./ui.js";
 
-/** Gabarit du texte (le même dans supabase/functions/journal/preparation.ts). */
-export const GABARIT = "## Objectifs\n- \n\n## Questions à poser\n- \n\n## Points à aborder\n- \n";
+/** Aide grisée de la zone Préparation (placeholder, jamais enregistrée). */
+export const AIDE_PREPARATION = "Objectifs, questions à poser, points à aborder…";
 const ECART_MS = 90 * 60_000;
 
 const jourParis = (iso) => iso ? new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date(/T/.test(iso) ? iso : iso + "T12:00:00Z")) : "";
@@ -89,7 +90,7 @@ function heureDefaut() {
 /** Ouvre le formulaire, prérempli au mieux. `v` : { titre, debut (ISO), projet, contacts, piste, contact }. */
 export async function ouvrirPreparation(v = {}) {
   const d = v.debut && /T/.test(v.debut) ? { date: jourParis(v.debut), heure: heureParis(v.debut) } : heureDefaut();
-  F.v = { titre: v.titre || "", date: d.date, heure: d.heure, projet: v.projet || "", contacts: [...new Set(v.contacts || [])], piste: v.piste || "", texte: GABARIT };
+  F.v = { titre: v.titre || "", date: d.date, heure: d.heure, projet: v.projet || "", contacts: [...new Set(v.contacts || [])], piste: v.piste || "", texte: "" };
   F.open = true; F.busy = false; F.err = null;
   render();
   try {
@@ -155,8 +156,8 @@ function render() {
       <div class="fld"><label for="prep-p">Projet</label><select id="prep-p" ${off}>${projetsOptions()}</select></div>
       <div class="fld"><span class="lb">Contacts <span class="small muted">facultatif</span></span><div id="prep-cw">${contactsHTML()}</div></div>
       <div class="fld"><label for="prep-pi">Piste <span class="small muted">facultatif</span></label><select id="prep-pi" ${off}>${pistesOptions()}</select></div>
-      <div class="fld"><label for="prep-x">Préparation</label><textarea id="prep-x" rows="10" spellcheck="true" ${off}>${esc(v.texte)}</textarea>
-        <span class="small muted">Titres en « ## », une puce par ligne en « - ». Tu pourras la reprendre ensuite dans la fiche.</span></div>
+      <div class="fld"><label for="prep-x">Préparation</label><textarea id="prep-x" rows="10" spellcheck="true" placeholder="${esc(AIDE_PREPARATION)}" ${off}>${esc(v.texte)}</textarea>
+        <span class="small muted">Facultatif. Titres en « ## », une puce par ligne en « - ». Tu pourras la reprendre ensuite dans la fiche.</span></div>
     </div>
     <div class="prep-f"><button type="button" class="btn sm" data-prepx ${off}>Annuler</button><button type="submit" class="btn sm pri" ${off}>${F.busy ? "Enregistrement…" : "Enregistrer"}</button></div>
   </form>`;

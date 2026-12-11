@@ -11,6 +11,7 @@
 // changées (POST /<base>/:id/detail/markdown, _shared/contenu_markdown.ts), Échap referme sans enregistrer. Message
 // avec Annuler (même enregistrement en sens inverse). Page changée dans Notion entre-temps ou ligne protégée touchée :
 // rien n'est écrit, le texte reste ouvert avec la raison.
+// 11/12/2026 : le même éditeur s'ouvre depuis l'onglet Synthèse de l'échange (boutonEditer, editionOuverte).
 import { journalApi, contactsApi, todoApi, pistesApi, detailApi } from "./api.js";
 import { esc, ic, toast, toastUndo } from "./ui.js";
 import { ajusterAuto } from "./hauteur.js";
@@ -140,11 +141,26 @@ export function contenuHTML(c, o) {
   // Jamais quand le corps est lu dans des sous-pages (les blocs sont ceux d'une autre page).
   const edit = !!o.edit && !c.suivies?.length && Array.isArray(c.blocs);
   const ctx = { entree: o.entree, url: o.url, fiches: c.fiches || {}, apres: o.apres || null };
-  const barre = edit ? `<div class="pmd-bar"><button type="button" class="btn sm" data-pmdouvrir aria-label="Éditer le texte de la page en Markdown">${ic("pen", "ic-sm")}Éditer</button></div>` : "";
+  const barre = edit ? BARRE : "";
   if (c.vide) return `<div class="pgbody" ${attr}${edit ? " data-pgedit" : ""}>${barre}<p class="empty">${esc(o.vide || "Pas de compte rendu dans Notion.")}</p></div>`;
   return `<div class="pgbody" ${attr}${edit ? " data-pgedit" : ""}>${barre}${blocsHTML(c.blocs, ctx)}${c.tronque ? suite(ctx) : ""}</div>`;
 }
 
+
+const BARRE = `<div class="pmd-bar"><button type="button" class="btn sm" data-pmdouvrir aria-label="Éditer le texte de la page en Markdown">${ic("pen", "ic-sm")}Éditer</button></div>`;
+
+/** Édition en Markdown ouverte sur cette entrée (onglet Synthèse de l'échange, 11/12/2026). */
+export const editionOuverte = (entree, src = "journal") => MD?.entree === entree && MD.src === src;
+
+/**
+ * Bouton « Éditer » seul, posé au-dessus d'un affichage qui n'est pas le corps brut (Synthèse de l'échange,
+ * 11/12/2026). Mêmes règles que l'onglet Détail : rien tant que le corps n'est pas lu, rien s'il est lu dans des
+ * sous-pages. Il ouvre le même éditeur que Détail (contenuHTML avec `edit`).
+ */
+export function boutonEditer(c, o) {
+  if (!c || !Array.isArray(c.blocs) || c.suivies?.length) return "";
+  return `<div class="pgbody pgedit-seul" data-pgentree="${esc(o.entree)}" data-pgsrc="${esc(o.src || "journal")}" data-pgedit>${BARRE}</div>`;
+}
 
 const LIRE_BLOC = {
   journal: (e, b) => journalApi.bloc(e, b), contacts: (e, b) => contactsApi.memoireBloc(e, b), todo: (e, b) => todoApi.detailBloc(e, b),
