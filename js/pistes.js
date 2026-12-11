@@ -339,7 +339,7 @@ async function update(id, changes, msg, avant) {
   load(true); // synthèse recalculée par la fonction
   return r;
 }
-const LIST_KEYS = ["nom", "etape", "issue", "scoreDur", "voie", "siren", "trieLe", "resume", "prio", "taille", "tags", "leadOpportunite", "caEstime", "caReel", "joursEstimes", "probabilite", "joursPonderes", "noteLibre", "noteLibreDate", "prochaine", "autresTaches", "prochaineCalculee", "dateSignature", "derniereInteraction", "contacts", "projets", "modifie"];
+const LIST_KEYS = ["demarrage", "dureeMois", "nom", "etape", "issue", "scoreDur", "voie", "siren", "trieLe", "resume", "prio", "taille", "tags", "leadOpportunite", "caEstime", "caReel", "joursEstimes", "probabilite", "joursPonderes", "noteLibre", "noteLibreDate", "prochaine", "autresTaches", "prochaineCalculee", "dateSignature", "derniereInteraction", "contacts", "projets", "modifie"];
 const pickList = (p) => Object.fromEntries(LIST_KEYS.map((k) => [k, p[k]]));
 
 async function withBusy(key, fn) {
@@ -657,7 +657,11 @@ function synthese(o, p, open) {
 
 // « Prochaine action » et « Date prochaine action » ne se modifient plus ici (26/11/2026) : la prochaine
 // action est la tâche TO DO liée, créée par « Planifier ». Le texte de Notion reste affiché en note libre.
-const FIELDS = [["Status", "Étape"], ["Gagné/Perdu", "Issue"], ["Prio", "Priorité"], ["Taille", "Taille"], ["Date de signature prévue", "Date de signature prévue"]];
+// Pilotage P3 (11/12/2026) : CA estimé, Démarrage prévu et Durée (mois), pour poser le pipe dans le plan de charge.
+const FIELDS = [["Status", "Étape"], ["Gagné/Perdu", "Issue"], ["Prio", "Priorité"], ["Taille", "Taille"], ["Date de signature prévue", "Date de signature prévue"],
+  ["CA estimé ", "CA estimé (€ HT)"], ["Démarrage prévu", "Démarrage prévu"], ["Durée (mois)", "Durée (mois)"]];
+/** Champs du pipe (P3) : « Annuler » 6 secondes après l'écriture. */
+const PIPE_FIELDS = ["CA estimé ", "Démarrage prévu", "Durée (mois)"];
 
 function suivi(o, p) {
   if (!o.values) return `<p class="empty">Chargement des champs…</p>`;
@@ -669,6 +673,7 @@ function suivi(o, p) {
     let input;
     if (def.options) input = `<select ${attrs}><option value="">Non renseigné</option>${def.options.map((x) => `<option value="${esc(x)}" ${x === v ? "selected" : ""}>${esc(lab(x) || x)}</option>`).join("")}</select>`;
     else if (def.type === "date") input = `<input type="date" ${attrs} value="${esc(String(v).slice(0, 10))}">`;
+    else if (def.type === "number") input = `<input type="text" inputmode="${name === "Durée (mois)" ? "numeric" : "decimal"}" autocomplete="off" ${attrs} value="${esc(v)}" placeholder="${name === "Durée (mois)" ? "1 si vide" : "Vide"}">`;
     else input = `<textarea ${attrs} rows="2" placeholder="Appeler, envoyer la proposition, proposer un café…">${esc(v)}</textarea>`;
     return `<div class="fld ${def.type === "rich_text" ? "wide" : ""}"><label for="${id}">${esc(label)}${og("pistes", name)} <span class="fstate">${saving ? "Enregistrement…" : ""}</span></label>${input}</div>`;
   };
@@ -677,7 +682,7 @@ function suivi(o, p) {
     ${p.prochaine ? `<p>${repereActivite(p.prochaine)}<a href="${esc(hrefProchaine(p.prochaine))}">${esc(p.prochaine.nom)}</a> ${nxDue(p)}${autres(p)}</p>` : `<p class="nx-none">Aucune action planifiée</p>`}
     ${planForm(p.id, S.busy.has("plan:" + p.id), "ps")}
     ${noteLibre(p)}
-    <p class="small muted" style="margin-top:10px">Chaque champ est écrit dans Notion dès qu'il change. Les jours estimés, la probabilité et les jours pondérés se recalculent dans Notion. Mes notes se modifient dans le panneau de droite. CA et résumé se modifient dans Notion.</p>`;
+    <p class="small muted" style="margin-top:10px">Chaque champ est écrit dans Notion dès qu'il change. Les jours estimés, la probabilité et les jours pondérés se recalculent dans Notion. Le démarrage et la durée placent la piste dans le plan de charge. Mes notes se modifient dans le panneau de droite. Le CA réel et le résumé se modifient dans Notion.</p>`;
 }
 
 function contacts(o, p) {
@@ -875,6 +880,16 @@ export function bindPistesDrawerEvents(root) {
     if (prop) {
       const v = el.value.trim();
       if (String(S.open.values[prop] ?? "").slice(0, 10) === v.slice(0, 10) && (S.open.editable?.[prop]?.type === "date" || String(S.open.values[prop] ?? "") === v)) return;
+      if (PIPE_FIELDS.includes(prop)) {
+        const id = S.open.id, nom = S.open.p?.nom ?? "Piste", avant = S.open.values[prop] ?? null;
+        const ecrire = (val, msg) => withBusy("f:" + prop, () => update(id, { [prop]: val }, msg));
+        ecrire(v || null, null).then(() => {
+          if (S.open?.id === id && String(S.open.values?.[prop] ?? "") !== String(avant ?? "")) {
+            toastUndo(`${nom}, ${prop.trim()} enregistré dans Notion.`, () => ecrire(avant, "Valeur d'avant rétablie."));
+          }
+        });
+        return;
+      }
       withBusy("f:" + prop, () => update(S.open.id, { [prop]: v || null }, "Enregistré dans Notion."));
       return;
     }

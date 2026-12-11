@@ -303,6 +303,8 @@ export const reglagesApi = {
 export const pilotageApi = {
   charge: (debut, mois) => call("pilotage", `/charge?debut=${encodeURIComponent(debut)}&mois=${encodeURIComponent(mois)}`),
   ecrire: (body) => call("pilotage", "/charge", { method: "PUT", body }),
+  // Pilotage P3 (11/12/2026) : onglet Commercial.
+  commercial: (debut, mois) => call("pilotage", `/commercial?debut=${encodeURIComponent(debut)}&mois=${encodeURIComponent(mois)}`),
 };
 
 // Notifications des activités du jour sur le téléphone (09/12/2026).
