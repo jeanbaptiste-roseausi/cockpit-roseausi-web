@@ -4,7 +4,8 @@
 // Ce module porte :
 //   - l'écran Activités (#/activites) : groupes En retard, Aujourd'hui, À venir, filtres par type, par origine et
 //     par objet de la fiche liée (09/12/2026), recherche ;
-//   - la fiche légère (#/activites/<id>) : liens, note, corps Notion en lecture ;
+//   - la fiche légère (#/activites/<id>) : liens, note, corps Notion ; depuis le 14/12/2026, résumé, type, échéance,
+//     Note et Résultat (activité close) modifiables sur place, corps de la page édité en Markdown (bouton Éditer) ;
 //   - le bloc « Activités » des fiches contact, piste, projet, tâche, Journal et mail, avec le formulaire
 //     « Planifier une activité » et l'historique replié ;
 //   - le groupe « Activités » de Ma journée (en retard et du jour).
@@ -15,7 +16,9 @@
 // moins entre deux passages, côté fonction). Une activité Vérifier le retour ou Relancer posée sur un mail passe à
 // Fait quand un tiers a répondu dans le fil. Un message le dit, avec Annuler qui la rouvre.
 import { activitesApi } from "./api.js";
-import { contenuHTML } from "./contenu.js";
+import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
+import { ppOpts, ppSel, ppDate, ppTxt, ppBand } from "./props.js";
+import { ajusterAuto } from "./hauteur.js";
 import { $, esc, ic, fd, nrm, toast, toastUndo, toastAction, setDrawerOwner, ownsDrawer, ficheTop, swapHTML, syncSpan } from "./ui.js";
 
 export const TYPES = ["Vérifier le retour", "Relancer", "Appeler", "Rappel"];
@@ -521,9 +524,10 @@ function ouvrirFicheLegere(id) {
   chargerFicheLegere(id);
 }
 
-async function chargerFicheLegere(id) {
+async function chargerFicheLegere(id, frais = false) {
+  if (frais) oublierBlocs(id);
   try {
-    const r = await activitesApi.get(id);
+    const r = await activitesApi.get(id, frais);
     if (FL.id !== id) return;
     FL.data = r; FL.err = null; Object.assign(S.noms, r.noms || {});
   } catch (e) { if (FL.id === id) FL.err = e.message; }
@@ -547,27 +551,170 @@ function renderFiche() {
   const c = FL.data.corps;
   const champ = (lab, v) => v ? `<div class="act-ch"><span>${esc(lab)}</span><b>${v}</b></div>` : "";
   swapHTML(host, `
-    <div class="dh act-dh"><span class="ifmt">${ic(TYPE_IC[a.type] || "clock")}</span><div style="flex:1;min-width:0"><h1 class="${a.ouverte ? "" : "strike"}">${esc(a.titre)}</h1>
-      <div class="chips" style="margin-top:6px">${pill(a.type)}<span class="chip ${a.etat === "Fait" ? "st-termine" : a.etat === "Annulé" ? "st-annule" : a.groupe === "echues" ? "c-crit" : ""}">${esc(a.etat || "À faire")}</span></div></div></div>
+    <div class="dh act-dh"><span class="ifmt">${ic(TYPE_IC[a.type] || "clock")}</span><div style="flex:1;min-width:0">${titreHTML(a)}
+      ${bandeHTML(a)}</div></div>
     <div class="act-list act-solo">${ligne(a, { fiche: false })}</div>
+    ${texteHTML(a, "Note")}
+    ${!a.ouverte ? texteHTML(a, "Résultat") : a.resultat ? `<section class="act-sec"><h3>Résultat</h3><p class="act-note">${esc(a.resultat)}</p></section>` : ""}
     <section class="act-sec"><h3>Liens</h3><div class="chips">${liens.join("") || `<span class="chip dash">Aucun lien</span>`}${a.lien ? `<a class="chip" href="${esc(a.lien)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Source</a>` : ""}</div></section>
     <section class="act-sec act-chs">
-      ${champ("Échéance", a.echeance ? esc(fd(a.echeance)) : "Sans échéance")}
       ${champ("Fait le", a.faitLe ? esc(fd(a.faitLe)) : "")}
       ${champ("Origine", esc(a.origine || ""))}
       ${champ("Créée le", a.cree ? esc(fd(String(a.cree).slice(0, 10))) : "")}
     </section>
-    ${a.note ? `<section class="act-sec"><h3>Note</h3><p class="act-note">${esc(a.note)}</p></section>` : ""}
-    ${a.resultat ? `<section class="act-sec"><h3>Résultat</h3><p class="act-note">${esc(a.resultat)}</p></section>` : ""}
-    <section class="act-sec"><h3>Page Notion</h3>${contenuHTML(c && !c.erreur ? c : null, { entree: a.id, url: a.url, erreur: c?.erreur || null })}</section>
+    <section class="act-sec"><h3>Page Notion</h3>${contenuHTML(c && !c.erreur ? c : null, { entree: a.id, url: a.url, erreur: c?.erreur || null, src: "activites", edit: true, vide: "Rien dans le corps de la page Notion de cette activité." })}</section>
     <p class="small muted" style="margin-top:14px">${esc(FL.data.regle || "")}${FL.data.synchro ? ` ${syncSpan(FL.data.synchro, true)}.` : ""}</p>`);
+  if (ED?.id === a.id) setTimeout(focusEd, 0);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Champs modifiables de la fiche (14/12/2026, branche activites-edition-2026-12-14)
+//
+// Résumé, Note et Résultat (activité close) : un clic ouvre la zone, Enregistrer ou un clic en dehors écrit, Échap
+// referme sans rien écrire. Type et échéance : chips à trait plein de la bande (liste et calendrier natifs). Chaque
+// écriture part dans Notion puis le miroir (PATCH /activites/:id { changes }), l'activité prend sa place partout
+// (remplacer), et un message avec Annuler remet la valeur d'avant. État, Fait le, Origine, fil Gmail et liens ne se
+// modifient pas ici.
+
+const ED_LAB = { "Activité": "le résumé", "Note": "la note", "Résultat": "le résultat" };
+const ED_MAX = { "Activité": 300, "Note": 2000, "Résultat": 2000 };
+const ED_INVITE = { "Note": "Ajouter une note", "Résultat": "Ajouter un résultat" };
+/** Zone ouverte : { id, champ, v0, v, busy, err }. Une seule à la fois. */
+let ED = null;
+const valeurChamp = (a, champ) => champ === "Activité" ? a.titre : champ === "Note" ? (a.note || "") : champ === "Résultat" ? (a.resultat || "") : "";
+const modifiable = (champ) => champ === "Activité" || FL.data?.modifiables?.[champ] !== false;
+
+function zoneHTML(champ) {
+  const E = ED, off = E.busy ? "disabled" : "";
+  const saisie = champ === "Activité"
+    ? `<input id="act-ed-x" class="act-ed-in" data-actedx maxlength="${ED_MAX[champ]}" value="${esc(E.v)}" aria-label="Résumé de l'activité" ${E.busy ? "readonly" : ""}>`
+    : `<textarea id="act-ed-x" class="act-ed-ta" data-actedx rows="3" maxlength="${ED_MAX[champ]}" aria-label="${esc(champ)}" placeholder="${esc(ED_INVITE[champ])}" ${E.busy ? "readonly" : ""}>${esc(E.v)}</textarea>`;
+  return `<div class="act-ed" data-acted="${esc(champ)}">${saisie}
+    ${E.err ? `<p class="act-err" role="alert">${esc(E.err)}</p>` : ""}
+    <div class="act-fa"><button type="button" class="btn sm pri" data-actedsave ${off}>${E.busy ? "Enregistrement…" : "Enregistrer"}</button><button type="button" class="btn sm" data-actedfermer ${off}>Fermer</button><span class="small muted act-ed-h">Échap ferme sans enregistrer</span></div></div>`;
+}
+
+function titreHTML(a) {
+  if (ED?.id === a.id && ED.champ === "Activité") return `<h1 class="sr">${esc(a.titre)}</h1>${zoneHTML("Activité")}`;
+  return `<h1 class="act-h1 ${a.ouverte ? "" : "strike"}"><button type="button" class="act-tbtn" data-actedit="Activité" title="Modifier le résumé" aria-label="Modifier le résumé, ${esc(a.titre)}">${esc(a.titre)}${ic("pen", "ic-sm")}</button></h1>`;
+}
+
+function bandeHTML(a) {
+  const off = S.busy.has(a.id);
+  const etat = ppTxt(esc(a.etat || "À faire"), a.etat === "Fait" ? "st-termine" : a.etat === "Annulé" ? "st-annule" : a.groupe === "echues" ? "c-crit" : "", "État, change avec Fait, Annuler ou Rouvrir");
+  const type = ppSel(`data-actprop="Type" data-actid="${a.id}"`, ppOpts(TYPES, a.type), `${ic(TYPE_IC[a.type] || "clock", "ic-sm")}${esc(a.type || "Rappel")}`, "Type de l'activité", "act-pty", off);
+  const ech = ppDate(`data-actprop="Échéance" data-actid="${a.id}"`, a.echeance, `${ic("cal", "ic-sm")}${a.echeance ? esc(fd(a.echeance)) : "Sans échéance"}`, "Échéance", a.ouverte && a.groupe === "echues" ? "c-crit" : "", off);
+  return ppBand([type, ech, etat]);
+}
+
+function texteHTML(a, champ) {
+  const v = valeurChamp(a, champ);
+  let corps;
+  if (ED?.id === a.id && ED.champ === champ) corps = zoneHTML(champ);
+  else if (!modifiable(champ)) corps = `${v ? `<p class="act-note">${esc(v)}</p>` : ""}<p class="small muted">Ce texte a une mise en forme dans Notion. Il se modifie dans Notion pour ne pas la perdre.</p>`;
+  else corps = `<button type="button" class="act-txt${v ? "" : " vide"}" data-actedit="${esc(champ)}" aria-label="${v ? `Modifier ${ED_LAB[champ]}` : ED_INVITE[champ]}">${v ? esc(v) : `${ic("plus", "ic-sm")}${esc(ED_INVITE[champ])}`}</button>`;
+  return `<section class="act-sec act-sec-${champ === "Note" ? "note" : "res"}"><h3>${esc(champ)}</h3>${corps}</section>`;
+}
+
+function focusEd() {
+  const x = document.querySelector("[data-actedx]");
+  if (!x || !ED || ED.busy) return;
+  if (x.tagName === "TEXTAREA") ajusterAuto(x);
+  if (document.activeElement === x || !ED.focus) return;
+  x.focus({ preventScroll: true });
+  const n = x.value.length;
+  try { x.setSelectionRange(n, n); } catch { /* */ }
+  // Sur téléphone, le toucher qui a ouvert la zone peut reprendre le focus juste après : un second essai.
+  if (!ED.relance) { ED.relance = true; setTimeout(() => { if (ED?.focus) focusEd(); if (ED) ED.focus = false; }, 150); }
+}
+
+async function ouvrirEd(champ) {
+  const a = FL.data?.activite;
+  if (!a || !modifiable(champ)) return;
+  if (ED && ED.v !== ED.v0 && !(await enregistrerEd())) return;
+  ED = { id: a.id, champ, v0: valeurChamp(a, champ), v: valeurChamp(a, champ), busy: false, err: null, focus: true, relance: false };
+  renderFiche();
+}
+
+function fermerEd() { if (!ED || ED.busy) return; ED = null; renderFiche(); }
+
+/**
+ * Écrit des champs de l'activité. `avant` : textes affichés (Note, Résultat), pour le contrôle de conflit. Rend la
+ * réponse, ou lève l'erreur (la fiche est relue sur un conflit).
+ */
+async function ecrire(id, changes, avant, { undo = true } = {}) {
+  S.busy.add(id); notifier();
+  try {
+    const r = await activitesApi.modifier(id, changes, avant);
+    remplacer(r.activite, r.noms);
+    S.busy.delete(id); notifier();
+    const champs = Object.keys(changes);
+    const lab = champs.length === 1 ? { "Activité": "Résumé", "Type": "Type", "Échéance": "Échéance", "Note": "Note", "Résultat": "Résultat" }[champs[0]] : "Activité";
+    if (!undo) { toast(`${lab} remis${lab === "Note" || lab === "Échéance" ? "e" : ""} comme avant`); return r; }
+    const textes = Object.fromEntries(champs.filter((k) => k === "Note" || k === "Résultat").map((k) => [k, valeurChamp(r.activite, k)]));
+    toastUndo(`${lab} enregistré${lab === "Note" || lab === "Échéance" ? "e" : ""} dans Notion`,
+      () => ecrire(id, r.precedent, Object.keys(textes).length ? textes : undefined, { undo: false }).catch((e) => toast(e.message, "err")), 8000);
+    return r;
+  } catch (e) {
+    S.busy.delete(id); notifier();
+    if (e?.status === 409 && FL.id === id) chargerFicheLegere(id);
+    throw e;
+  }
+}
+
+/** Enregistre la zone ouverte. Rend vrai si elle est fermée (écrite ou inchangée). */
+async function enregistrerEd() {
+  const E = ED;
+  if (!E || E.busy) return false;
+  const v = E.champ === "Activité" ? E.v.replace(/\s+/g, " ").trim() : E.v.trim();
+  if (v === E.v0.trim()) { ED = null; renderFiche(); return true; }
+  if (E.champ === "Activité" && !v) { E.err = "Le résumé ne peut pas être vide."; E.focus = true; E.relance = false; renderFiche(); return false; }
+  E.busy = true; E.err = null; renderFiche();
+  try {
+    await ecrire(E.id, { [E.champ]: v }, E.champ === "Activité" ? undefined : { [E.champ]: E.v0 });
+    if (ED === E) ED = null;
+    renderFiche();
+    return true;
+  } catch (e) {
+    E.busy = false; E.err = e.message || "Notion n'a pas répondu, rien n'a été enregistré."; E.focus = true; E.relance = false;
+    if (e?.status === 409) { ED = null; toast(E.err, "err"); }
+    renderFiche();
+    return false;
+  }
+}
+
+/** Type ou échéance changé dans la bande. */
+async function changerPropriete(el) {
+  const id = el.dataset.actid, prop = el.dataset.actprop, v = el.value;
+  const a = trouver(id);
+  if (!a || !v || v === (prop === "Type" ? a.type : a.echeance)) { renderFiche(); return; }
+  try { await ecrire(id, { [prop]: v }); }
+  catch (e) { toast(e.message, "err"); renderFiche(); }
+}
+
+// Corps de la page Notion (bouton Éditer, contenu.js) : redessin de la fiche, relecture forcée après écriture.
+// Lié à #dr-body comme les autres fiches : Échap dans l'éditeur s'arrête là et ne ferme pas la fiche.
+bindContenu(document.getElementById("dr-body") || document, () => { if (FL.id && ownsDrawer("activites")) renderFiche(); }, "activites",
+  { relire: (id) => { if (FL.id === id && ownsDrawer("activites")) chargerFicheLegere(id, true); } });
 
 // ---------------------------------------------------------------------------------------------
 // Événements (délégués sur le document : le bloc vit dans toutes les fiches)
 
+// Clic en dehors de la zone ouverte (résumé, Note, Résultat) : enregistre, ou referme si rien n'a changé.
+document.addEventListener("click", (e) => {
+  if (!ED || ED.busy) return;
+  const t = e.target;
+  if (!(t instanceof Element) || !t.isConnected || t.closest("[data-acted], #toast, [data-actedit]")) return;
+  if (ED.err && ED.v !== ED.v0) return; // message de refus affiché : la saisie reste ouverte
+  enregistrerEd();
+}, true);
+
 document.addEventListener("click", (e) => {
   const t = e.target;
+  const ed = t.closest("[data-actedit]");
+  if (ed) { e.preventDefault(); ouvrirEd(ed.dataset.actedit); return; }
+  if (t.closest("[data-actedsave]")) { e.preventDefault(); enregistrerEd(); return; }
+  if (t.closest("[data-actedfermer]")) { e.preventDefault(); fermerEd(); return; }
   const g = t.closest("[data-actg]");
   if (g) {
     e.preventDefault();
@@ -606,6 +753,8 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("change", (e) => {
+  const pr = e.target.closest?.("[data-actprop]");
+  if (pr) { changerPropriete(pr); return; }
   const d = e.target.closest?.("[data-actdate]");
   if (d && /^\d{4}-\d{2}-\d{2}$/.test(d.value)) { geste(d.dataset.actdate, "reporter", { echeance: d.value }); return; }
   // Type et date redessinent le formulaire (résumé, raccourci actif) ; le résumé et la note non : leur « change »
@@ -615,11 +764,16 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target.matches?.("[data-actedx]") && ED && !ED.busy) { ED.v = e.target.value; return; }
   if (e.target.id === "act-q") { S.filtre.q = e.target.value; renderEcran(); return; }
   if (e.target.closest?.("[data-actform]") && e.target.id !== "af-type") lireForm();
 });
 
 document.addEventListener("keydown", (e) => {
+  // Zone ouverte (résumé, Note, Résultat) : Échap la referme sans rien écrire, même si le focus l'a quittée, et ne
+  // ferme pas la fiche.
+  if (ED && e.key === "Escape" && ownsDrawer("activites") && !e.target.matches?.("textarea[data-pmdtxt]")) { e.preventDefault(); e.stopPropagation(); fermerEd(); return; }
+  if (ED && e.target.matches?.("[data-actedx]") && e.key === "Enter" && (ED.champ === "Activité" || e.ctrlKey || e.metaKey)) { e.preventDefault(); ED.v = e.target.value; enregistrerEd(); return; }
   if (e.key === "Escape" && S.rep) { S.rep = null; notifier(); e.stopPropagation(); }
   if (e.key === "Enter" && e.target.id === "af-titre") { e.preventDefault(); planifier(); }
 }, true);

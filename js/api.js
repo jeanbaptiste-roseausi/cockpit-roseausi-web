@@ -223,9 +223,16 @@ export const miroirApi = {
 export const activitesApi = {
   /** q : { filtre: "echues,jour" } | { fiche: "<type>:<id>" } | { fil: "<id Gmail>" } ; rien : toutes les ouvertes. */
   list: (q = {}) => { const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v)); return call("activites", p.toString() ? `?${p}` : ""); },
-  get: (id) => call("activites", `/${id}`),
+  get: (id, frais = false) => call("activites", `/${id}${frais ? "?frais=1" : ""}`),
   create: (body) => call("activites", "", { method: "POST", body }),
   patch: (id, body) => call("activites", `/${id}`, { method: "PATCH", body }),
+  /**
+   * Correction depuis la fiche (14/12/2026). changes : { "Activité"?, "Type"?, "Échéance"?, "Note"?, "Résultat"? } ;
+   * avant : textes affichés de la Note et du Résultat (contrôle de conflit). Réponse : { activite, precedent, noms }.
+   */
+  modifier: (id, changes, avant) => call("activites", `/${id}`, { method: "PATCH", body: avant ? { changes, avant } : { changes } }),
+  /** Bascule ou sous-page du corps de la page, lue à la demande. */
+  detailBloc: (id, bloc) => call("activites", `/${id}/detail/${bloc}`),
   verifier: (force = false) => call("activites", "/verifier-retours", { method: "POST", body: { force } }),
   /** Lot B (08/12/2026) : tâches TO DO Relance ouvertes converties en activités. mode : "essai" (rien n'est écrit) ou "reel". */
   convertir: (mode) => call("activites", "/convertir-relances", { method: "POST", body: { mode } }),

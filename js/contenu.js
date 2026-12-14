@@ -12,11 +12,12 @@
 // avec Annuler (même enregistrement en sens inverse). Page changée dans Notion entre-temps ou ligne protégée touchée :
 // rien n'est écrit, le texte reste ouvert avec la raison.
 // 11/12/2026 : le même éditeur s'ouvre depuis l'onglet Synthèse de l'échange (boutonEditer, editionOuverte).
-import { journalApi, contactsApi, todoApi, pistesApi, detailApi } from "./api.js";
+// 14/12/2026 : et depuis la section « Page Notion » de la fiche d'une activité (src « activites »).
+import { journalApi, contactsApi, todoApi, pistesApi, detailApi, activitesApi } from "./api.js";
 import { esc, ic, toast, toastUndo } from "./ui.js";
 import { ajusterAuto } from "./hauteur.js";
 
-const ROUTE = { contacts: "contacts", todo: "todo", projets: "projets", pistes: "pistes", journal: "journal" };
+const ROUTE = { contacts: "contacts", todo: "todo", projets: "projets", pistes: "pistes", journal: "journal", activites: "activites" };
 const notionUrl = (id) => `https://www.notion.so/${String(id).replace(/-/g, "")}`;
 
 // Blocs repliés déjà lus et ouverts, par entrée : la fiche se redessine sans les refermer.
@@ -164,7 +165,7 @@ export function boutonEditer(c, o) {
 
 const LIRE_BLOC = {
   journal: (e, b) => journalApi.bloc(e, b), contacts: (e, b) => contactsApi.memoireBloc(e, b), todo: (e, b) => todoApi.detailBloc(e, b),
-  pistes: (e, b) => pistesApi.detailBloc(e, b),
+  pistes: (e, b) => pistesApi.detailBloc(e, b), activites: (e, b) => activitesApi.detailBloc(e, b),
 };
 
 // ---- Édition en Markdown (08/12/2026) ----

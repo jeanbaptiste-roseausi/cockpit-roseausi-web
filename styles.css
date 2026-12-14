@@ -1818,6 +1818,23 @@ details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5p
 .act-ch span { color: var(--ink-muted); }
 .act-note { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .act-solo { margin-top: 10px; }
+/* Activités modifiables depuis la fiche (14/12/2026) : résumé, Note et Résultat au clic, type et échéance en chips. */
+.act-h1 { margin: 0; }
+.act-tbtn { all: unset; box-sizing: border-box; display: inline; cursor: text; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; font: inherit; color: inherit; }
+.act-tbtn:hover { border-bottom-color: var(--teal); }
+.act-tbtn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.act-tbtn .ic { width: 14px; height: 14px; margin-left: 6px; opacity: .5; vertical-align: 1px; }
+.act-txt { display: block; width: 100%; box-sizing: border-box; text-align: left; font: inherit; font-size: 14px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 40px; }
+.act-txt:hover { border-color: var(--teal); }
+.act-txt:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.act-txt.vide { color: var(--ink-subtle); font-weight: 600; border-style: dashed; display: flex; align-items: center; gap: 6px; }
+.act-ed { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 4px; }
+.act-ed-in, .act-ed-ta { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--teal); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.act-ed-ta { min-height: 76px; resize: vertical; }
+.act-ed-h { align-self: center; }
+.act-dh .props { margin-top: 8px; }
+.chip.pp.act-pty .ic-sm, .act-dh .props .chip.pp > .ic-sm { width: 14px; height: 14px; }
+@media (max-width: 600px) { .act-ed-h { flex: 1 1 100%; } }
 @media (max-width: 600px) {
   .actbloc { padding: 8px 10px; }
   .act-g { flex: 1 1 100%; }
