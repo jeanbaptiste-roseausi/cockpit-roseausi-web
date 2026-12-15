@@ -231,6 +231,10 @@ export const activitesApi = {
    * avant : textes affichés de la Note et du Résultat (contrôle de conflit). Réponse : { activite, precedent, noms }.
    */
   modifier: (id, changes, avant) => call("activites", `/${id}`, { method: "PATCH", body: avant ? { changes, avant } : { changes } }),
+  // Depuis le 15/12/2026, changes accepte aussi "Lien source" (https, vide permis) et les liens "Contacts",
+  // "Pistes/Opportunités", "Projets", "Tâche", "Échange" : { add: [id], remove: [id] }. precedent en donne l'inverse.
+  /** Fiches proposées au sélecteur « + Lien » (15/12/2026). type : contact, piste, projet, tache, echange. */
+  choix: (type) => call("activites", `/choix?type=${encodeURIComponent(type)}`),
   /** Bascule ou sous-page du corps de la page, lue à la demande. */
   detailBloc: (id, bloc) => call("activites", `/${id}/detail/${bloc}`),
   verifier: (force = false) => call("activites", "/verifier-retours", { method: "POST", body: { force } }),

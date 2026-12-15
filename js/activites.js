@@ -6,6 +6,7 @@
 //     par objet de la fiche liée (09/12/2026), recherche ;
 //   - la fiche légère (#/activites/<id>) : liens, note, corps Notion ; depuis le 14/12/2026, résumé, type, échéance,
 //     Note et Résultat (activité close) modifiables sur place, corps de la page édité en Markdown (bouton Éditer) ;
+//     depuis le 15/12/2026, liens (croix sur chaque puce, bouton « + Lien ») et Lien source modifiables ;
 //   - le bloc « Activités » des fiches contact, piste, projet, tâche, Journal et mail, avec le formulaire
 //     « Planifier une activité » et l'historique replié ;
 //   - le groupe « Activités » de Ma journée (en retard et du jour).
@@ -19,6 +20,7 @@ import { activitesApi } from "./api.js";
 import { contenuHTML, bindContenu, oublierBlocs } from "./contenu.js";
 import { ppOpts, ppSel, ppDate, ppTxt, ppBand } from "./props.js";
 import { ajusterAuto } from "./hauteur.js";
+import { jetonsHTML } from "./jetons.js";
 import { $, esc, ic, fd, nrm, toast, toastUndo, toastAction, setDrawerOwner, ownsDrawer, ficheTop, swapHTML, syncSpan } from "./ui.js";
 
 export const TYPES = ["Vérifier le retour", "Relancer", "Appeler", "Rappel"];
@@ -71,6 +73,19 @@ const HREF = {
   tache: (id) => `#/todo/${id}`, echange: (id) => `#/journal/${id}`, mail: (id) => `#/echange/mail/${encodeURIComponent(id)}`,
 };
 const REL = [["contacts", "contact", "users", "Contact"], ["pistes", "piste", "target", "Piste"], ["projets", "projet", "folder", "Projet"], ["taches", "tache", "todo", "Tâche"], ["echanges", "echange", "note", "Échange"]];
+/** Propriété Notion de chaque relation (PATCH { changes }), par colonne. */
+const PROP_REL = { contacts: "Contacts", pistes: "Pistes/Opportunités", projets: "Projets", taches: "Tâche", echanges: "Échange" };
+/** Colonne de l'activité qui porte chaque type de fiche (bloc « Activités » d'une fiche). */
+const COL_FICHE = { contact: "contacts", piste: "pistes", projet: "projets", tache: "taches", echange: "echanges" };
+const memeId = (x, y) => String(x).replace(/-/g, "").toLowerCase() === String(y).replace(/-/g, "").toLowerCase();
+/** L'activité est-elle liée à la fiche d'un bloc (« type:id ») ? */
+function lieeA(a, cle) {
+  const [type, ...reste] = cle.split(":");
+  const id = reste.join(":");
+  if (type === "mail") return a.fil === id;
+  const col = COL_FICHE[type];
+  return !!col && (a[col] || []).some((x) => memeId(x, id));
+}
 
 /**
  * Prochaine action d'une piste ou d'une personne (lot B, 08/12/2026) : une tâche TO DO, ou une activité ouverte
@@ -139,7 +154,15 @@ function remplacer(a, noms = {}) {
     if (a.ouverte) { if (!maj(l)) l.push(a); l.sort(ordre); }
     else { const k = l.findIndex((x) => x.id === a.id); if (k >= 0) l.splice(k, 1); }
   }
-  for (const f of S.fiches.values()) if (f.data) { if (maj(f.data.activites)) f.data.activites.sort(ordre); }
+  // Bloc d'une fiche : l'activité y prend sa place, y apparaît si elle vient d'y être liée, en disparaît si le lien
+  // vient d'être retiré (15/12/2026).
+  for (const [cle, f] of S.fiches) {
+    if (!f.data) continue;
+    const l = f.data.activites, k = l.findIndex((x) => x.id === a.id), liee = lieeA(a, cle);
+    if (k >= 0 && !liee) l.splice(k, 1);
+    else if (k >= 0) { l[k] = a; l.sort(ordre); }
+    else if (liee) { l.push(a); l.sort(ordre); }
+  }
   if (FL.data?.activite?.id === a.id) { FL.data.activite = a; Object.assign(FL.data.noms, noms); }
 }
 const ordre = (x, y) => (x.echeance ?? "9999").localeCompare(y.echeance ?? "9999") || String(x.cree ?? "").localeCompare(String(y.cree ?? ""));
@@ -153,7 +176,10 @@ function trouver(id) {
   return null;
 }
 
-/** Après un changement venu d'ailleurs (agent, clôture automatique) : tout ce qui est affiché est relu. */
+/**
+ * Après un changement venu d'ailleurs (agent, clôture automatique) : tout ce qui est affiché est relu. Les blocs gardés
+ * en mémoire mais plus affichés sont oubliés, ils seront relus à leur prochain affichage (liens changés entre-temps).
+ */
 export function relireTout() {
   for (const [cle, f] of S.fiches) { if (document.querySelector(`[data-actbloc="${CSS.escape(cle)}"]`)) chargerFiche(cle, true); else S.fiches.delete(cle); }
   if (FL.id && ownsDrawer("activites")) chargerFicheLegere(FL.id);
@@ -519,7 +545,7 @@ function renderEcran() {
 
 function ouvrirFicheLegere(id) {
   setDrawerOwner("activites");
-  if (FL.id !== id) { FL.id = id; FL.data = null; FL.err = null; }
+  if (FL.id !== id) { FL.id = id; FL.data = null; FL.err = null; LK = null; }
   renderFiche();
   chargerFicheLegere(id);
 }
@@ -546,8 +572,7 @@ function renderFiche() {
     return;
   }
   const noms = { ...S.noms, ...(FL.data.noms || {}) };
-  const liens = REL.flatMap(([k, t, icone, def]) => (a[k] || []).map((id) => `<a class="chip" href="${esc(HREF[t](id))}">${ic(icone, "ic-sm")}${esc(noms[id] || def)}</a>`));
-  if (a.fil) liens.unshift(`<a class="chip" href="${esc(HREF.mail(a.fil))}">${ic("mail", "ic-sm")}Fil Gmail</a>`);
+  const liens = liensHTML(a, noms);
   const c = FL.data.corps;
   const champ = (lab, v) => v ? `<div class="act-ch"><span>${esc(lab)}</span><b>${v}</b></div>` : "";
   swapHTML(host, `
@@ -556,7 +581,7 @@ function renderFiche() {
     <div class="act-list act-solo">${ligne(a, { fiche: false })}</div>
     ${texteHTML(a, "Note")}
     ${!a.ouverte ? texteHTML(a, "Résultat") : a.resultat ? `<section class="act-sec"><h3>Résultat</h3><p class="act-note">${esc(a.resultat)}</p></section>` : ""}
-    <section class="act-sec"><h3>Liens</h3><div class="chips">${liens.join("") || `<span class="chip dash">Aucun lien</span>`}${a.lien ? `<a class="chip" href="${esc(a.lien)}" target="_blank" rel="noopener">${ic("ext", "ic-sm")}Source</a>` : ""}</div></section>
+    <section class="act-sec act-liens"><h3>Liens</h3>${liens}</section>
     <section class="act-sec act-chs">
       ${champ("Fait le", a.faitLe ? esc(fd(a.faitLe)) : "")}
       ${champ("Origine", esc(a.origine || ""))}
@@ -565,6 +590,12 @@ function renderFiche() {
     <section class="act-sec"><h3>Page Notion</h3>${contenuHTML(c && !c.erreur ? c : null, { entree: a.id, url: a.url, erreur: c?.erreur || null, src: "activites", edit: true, vide: "Rien dans le corps de la page Notion de cette activité." })}</section>
     <p class="small muted" style="margin-top:14px">${esc(FL.data.regle || "")}${FL.data.synchro ? ` ${syncSpan(FL.data.synchro, true)}.` : ""}</p>`);
   if (ED?.id === a.id) setTimeout(focusEd, 0);
+  if (LK?.id === a.id && LK.focus) setTimeout(() => {
+    const x = document.querySelector("#act-lk-pk input:not([disabled])");
+    if (!x || !LK) return;
+    LK.focus = false;
+    if (document.activeElement !== x) x.focus({ preventScroll: false });
+  }, 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -576,18 +607,22 @@ function renderFiche() {
 // (remplacer), et un message avec Annuler remet la valeur d'avant. État, Fait le, Origine, fil Gmail et liens ne se
 // modifient pas ici.
 
-const ED_LAB = { "Activité": "le résumé", "Note": "la note", "Résultat": "le résultat" };
-const ED_MAX = { "Activité": 300, "Note": 2000, "Résultat": 2000 };
-const ED_INVITE = { "Note": "Ajouter une note", "Résultat": "Ajouter un résultat" };
+const ED_LAB = { "Activité": "le résumé", "Note": "la note", "Résultat": "le résultat", "Lien source": "le lien source" };
+const ED_MAX = { "Activité": 300, "Note": 2000, "Résultat": 2000, "Lien source": 500 };
+const ED_INVITE = { "Note": "Ajouter une note", "Résultat": "Ajouter un résultat", "Lien source": "Ajouter un lien source" };
+/** Champs sur une ligne (Entrée enregistre). */
+const ED_LIGNE = ["Activité", "Lien source"];
 /** Zone ouverte : { id, champ, v0, v, busy, err }. Une seule à la fois. */
 let ED = null;
-const valeurChamp = (a, champ) => champ === "Activité" ? a.titre : champ === "Note" ? (a.note || "") : champ === "Résultat" ? (a.resultat || "") : "";
-const modifiable = (champ) => champ === "Activité" || FL.data?.modifiables?.[champ] !== false;
+const valeurChamp = (a, champ) => champ === "Activité" ? a.titre : champ === "Note" ? (a.note || "") : champ === "Résultat" ? (a.resultat || "") : champ === "Lien source" ? (a.lien || "") : "";
+const modifiable = (champ) => champ === "Activité" || champ === "Lien source" || FL.data?.modifiables?.[champ] !== false;
 
 function zoneHTML(champ) {
   const E = ED, off = E.busy ? "disabled" : "";
   const saisie = champ === "Activité"
     ? `<input id="act-ed-x" class="act-ed-in" data-actedx maxlength="${ED_MAX[champ]}" value="${esc(E.v)}" aria-label="Résumé de l'activité" ${E.busy ? "readonly" : ""}>`
+    : champ === "Lien source"
+    ? `<input id="act-ed-x" class="act-ed-in" data-actedx type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="${ED_MAX[champ]}" value="${esc(E.v)}" placeholder="https://…" aria-label="Lien source, une adresse https, vide pour le retirer" ${E.busy ? "readonly" : ""}>`
     : `<textarea id="act-ed-x" class="act-ed-ta" data-actedx rows="3" maxlength="${ED_MAX[champ]}" aria-label="${esc(champ)}" placeholder="${esc(ED_INVITE[champ])}" ${E.busy ? "readonly" : ""}>${esc(E.v)}</textarea>`;
   return `<div class="act-ed" data-acted="${esc(champ)}">${saisie}
     ${E.err ? `<p class="act-err" role="alert">${esc(E.err)}</p>` : ""}
@@ -649,7 +684,7 @@ async function ecrire(id, changes, avant, { undo = true } = {}) {
     remplacer(r.activite, r.noms);
     S.busy.delete(id); notifier();
     const champs = Object.keys(changes);
-    const lab = champs.length === 1 ? { "Activité": "Résumé", "Type": "Type", "Échéance": "Échéance", "Note": "Note", "Résultat": "Résultat" }[champs[0]] : "Activité";
+    const lab = champs.length === 1 ? { "Activité": "Résumé", "Type": "Type", "Échéance": "Échéance", "Note": "Note", "Résultat": "Résultat", "Lien source": "Lien source" }[champs[0]] : "Activité";
     if (!undo) { toast(`${lab} remis${lab === "Note" || lab === "Échéance" ? "e" : ""} comme avant`); return r; }
     const textes = Object.fromEntries(champs.filter((k) => k === "Note" || k === "Résultat").map((k) => [k, valeurChamp(r.activite, k)]));
     toastUndo(`${lab} enregistré${lab === "Note" || lab === "Échéance" ? "e" : ""} dans Notion`,
@@ -669,9 +704,10 @@ async function enregistrerEd() {
   const v = E.champ === "Activité" ? E.v.replace(/\s+/g, " ").trim() : E.v.trim();
   if (v === E.v0.trim()) { ED = null; renderFiche(); return true; }
   if (E.champ === "Activité" && !v) { E.err = "Le résumé ne peut pas être vide."; E.focus = true; E.relance = false; renderFiche(); return false; }
+  if (E.champ === "Lien source" && v && !/^https:\/\/[^\s<>"]+$/.test(v)) { E.err = "Le lien doit commencer par https:// et ne pas contenir d'espace."; E.focus = true; E.relance = false; renderFiche(); return false; }
   E.busy = true; E.err = null; renderFiche();
   try {
-    await ecrire(E.id, { [E.champ]: v }, E.champ === "Activité" ? undefined : { [E.champ]: E.v0 });
+    await ecrire(E.id, { [E.champ]: v }, ED_LIGNE.includes(E.champ) ? undefined : { [E.champ]: E.v0 });
     if (ED === E) ED = null;
     renderFiche();
     return true;
@@ -690,6 +726,111 @@ async function changerPropriete(el) {
   if (!a || !v || v === (prop === "Type" ? a.type : a.echeance)) { renderFiche(); return; }
   try { await ecrire(id, { [prop]: v }); }
   catch (e) { toast(e.message, "err"); renderFiche(); }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Liens et Lien source modifiables depuis la fiche (15/12/2026, branche activites-liens-2026-12-15)
+//
+// Chaque puce de lien a une croix qui retire le lien tout de suite, avec un message et Annuler. « + Lien » ouvre le
+// sélecteur : un type (contact, piste, projet, tâche, échange), puis la recherche (jetons.js, le sélecteur des tâches
+// et des échanges), sur les fiches du miroir (GET /activites/choix). Le fil Gmail ne change pas ici. Le Lien source se
+// modifie comme le résumé (Entrée enregistre, vide permis). Retirer le dernier lien est permis. L'activité renvoyée
+// prend sa place partout (remplacer) : elle quitte le bloc de la fiche retirée, entre dans celui de la fiche ajoutée.
+
+/** Sélecteur ouvert : { id, type }. */
+let LK = null;
+/** Fiches proposées par type : { list, err, loading }. */
+const CHOIX = {};
+const TYPE_LIEN = { contact: ["contacts", "un contact", "Contact"], piste: ["pistes", "une piste", "Piste"], projet: ["projets", "un projet", "Projet"], tache: ["taches", "une tâche", "Tâche"], echange: ["echanges", "un échange", "Échange"] };
+const MSG_LIEN = { contacts: ["Contact ajouté", "Contact retiré"], pistes: ["Piste ajoutée", "Piste retirée"], projets: ["Projet ajouté", "Projet retiré"], taches: ["Tâche ajoutée", "Tâche retirée"], echanges: ["Échange ajouté", "Échange retiré"] };
+
+function chargerChoix(type, force = false) {
+  const c = CHOIX[type];
+  if (c && (c.loading || (c.list && !force))) return;
+  CHOIX[type] = { list: c?.list || null, err: null, loading: true };
+  activitesApi.choix(type)
+    .then((r) => { CHOIX[type] = { list: r.choix || [], err: null, loading: false }; })
+    .catch((e) => { CHOIX[type] = { list: null, err: e.message, loading: false }; })
+    .finally(() => { if (LK?.type === type) renderFiche(); });
+}
+
+function ouvrirLien(type = LK?.type || "contact") {
+  const a = FL.data?.activite;
+  if (!a) return;
+  LK = { id: a.id, type, focus: true };
+  chargerChoix(type);
+  renderFiche();
+}
+
+const hote = (u) => { try { return new URL(u).hostname.replace(/^www\./, "") || "Source"; } catch { return "Source"; } };
+
+function sourceHTML(a) {
+  if (ED?.id === a.id && ED.champ === "Lien source") return `<div class="act-src"><span class="act-src-t">Lien source</span>${zoneHTML("Lien source")}</div>`;
+  if (!a.lien) return `<div class="act-src"><button type="button" class="act-txt vide act-src-add" data-actedit="Lien source">${ic("plus", "ic-sm")}Ajouter un lien source</button></div>`;
+  return `<div class="act-src"><span class="act-src-t">Lien source</span><div class="act-src-v"><a class="chip act-src-a" href="${esc(a.lien)}" target="_blank" rel="noopener" title="${esc(a.lien)}">${ic("ext", "ic-sm")}<span>${esc(hote(a.lien))}</span></a>
+    <button type="button" class="btn sm" data-actedit="Lien source" aria-label="Modifier le lien source">${ic("pen", "ic-sm")}Modifier</button></div></div>`;
+}
+
+function panneauLien(a) {
+  const busy = S.busy.has(a.id);
+  const [col, article] = TYPE_LIEN[LK.type];
+  const c = CHOIX[LK.type];
+  const types = Object.entries(TYPE_LIEN).map(([t, [, , lab]]) => `<button type="button" class="act-c${t === LK.type ? " on" : ""}" data-actltype="${t}" aria-pressed="${t === LK.type}">${esc(lab)}</button>`).join("");
+  let corps;
+  if (c?.err && !c.list) corps = `<p class="small muted">Liste indisponible. <button type="button" class="lnk" data-actlretry>Réessayer</button></p>`;
+  else if (!c?.list) corps = `<p class="small muted">Chargement de la liste…</p>`;
+  else {
+    const deja = a[col] || [];
+    corps = jetonsHTML({
+      id: "act-lk-pk", label: `Chercher ${article} à lier`, placeholder: `Chercher ${article}`, busy, items: [],
+      choices: c.list.filter((x) => !deja.some((y) => memeId(x.id, y))),
+      onAdd: (lid) => changerLien(a.id, col, "add", lid),
+    });
+  }
+  return `<div class="act-lkp" role="group" aria-label="Ajouter un lien">
+    <div class="act-cs" role="group" aria-label="Type de fiche">${types}</div>
+    ${corps}
+    <div class="act-fa"><button type="button" class="btn sm" data-actlfermer>Fermer</button></div></div>`;
+}
+
+/** Puces des liens (croix pour retirer), bouton « + Lien » ou sélecteur, Lien source. */
+function liensHTML(a, noms) {
+  const busy = S.busy.has(a.id) ? "disabled" : "";
+  const puces = REL.flatMap(([k, t, icone, def]) => (a[k] || []).map((id) => {
+    const n = noms[id] || def;
+    return `<span class="chip act-lk"><a href="${esc(HREF[t](id))}">${ic(icone, "ic-sm")}<span>${esc(n)}</span></a><button type="button" class="act-lkx" data-actlrm="${k}" data-actlid="${esc(id)}" aria-label="Retirer le lien vers ${esc(n)}" title="Retirer ce lien" ${busy}>✕</button></span>`;
+  }));
+  if (a.fil) puces.unshift(`<a class="chip" href="${esc(HREF.mail(a.fil))}" title="Le fil Gmail ne se change pas ici">${ic("mail", "ic-sm")}Fil Gmail</a>`);
+  const ajout = LK?.id === a.id ? "" : `<button type="button" class="btn sm act-lkadd" data-actladd aria-label="Ajouter un lien" ${busy}>${ic("plus", "ic-sm")}Lien</button>`;
+  return `<div class="chips">${puces.join("") || `<span class="chip dash">Aucun lien</span>`}${ajout}</div>
+    ${LK?.id === a.id ? panneauLien(a) : ""}
+    ${sourceHTML(a)}`;
+}
+
+/**
+ * Ajoute ou retire un lien (op : add, remove) et propose Annuler, qui renvoie l'opération inverse donnée par la
+ * fonction (`precedent`). `undo` faux : c'est déjà l'annulation.
+ */
+async function changerLien(id, col, op, lid, { undo = true } = {}) {
+  if (S.busy.has(id)) return;
+  const prop = PROP_REL[col];
+  S.busy.add(id); notifier();
+  try {
+    const r = await activitesApi.modifier(id, { [prop]: { [op]: [lid] } });
+    remplacer(r.activite, r.noms);
+    S.busy.delete(id);
+    if (LK?.id === id) LK.focus = op === "add" && undo;
+    notifier();
+    const [aj, re] = MSG_LIEN[col];
+    if (!undo) { toast(op === "add" ? `${aj} de nouveau` : `${re} de nouveau`); return; }
+    const inv = r.precedent?.[prop];
+    if (inv && (inv.add?.length || inv.remove?.length)) {
+      toastUndo(`${op === "add" ? aj : re} dans Notion`, () => changerLien(id, col, inv.add?.length ? "add" : "remove", (inv.add?.length ? inv.add : inv.remove)[0], { undo: false }), 8000);
+    } else toast(op === "add" ? "Ce lien existait déjà" : "Ce lien était déjà retiré");
+  } catch (e) {
+    S.busy.delete(id); notifier();
+    toast(e.message || "Notion n'a pas répondu, rien n'a été enregistré.", "err");
+  }
 }
 
 // Corps de la page Notion (bouton Éditer, contenu.js) : redessin de la fiche, relecture forcée après écriture.
@@ -715,6 +856,13 @@ document.addEventListener("click", (e) => {
   if (ed) { e.preventDefault(); ouvrirEd(ed.dataset.actedit); return; }
   if (t.closest("[data-actedsave]")) { e.preventDefault(); enregistrerEd(); return; }
   if (t.closest("[data-actedfermer]")) { e.preventDefault(); fermerEd(); return; }
+  const lrm = t.closest("[data-actlrm]");
+  if (lrm && FL.data?.activite) { e.preventDefault(); changerLien(FL.data.activite.id, lrm.dataset.actlrm, "remove", lrm.dataset.actlid); return; }
+  if (t.closest("[data-actladd]")) { e.preventDefault(); ouvrirLien(); return; }
+  const lty = t.closest("[data-actltype]");
+  if (lty) { e.preventDefault(); ouvrirLien(lty.dataset.actltype); return; }
+  if (t.closest("[data-actlretry]")) { e.preventDefault(); if (LK) { chargerChoix(LK.type, true); renderFiche(); } return; }
+  if (t.closest("[data-actlfermer]")) { e.preventDefault(); LK = null; renderFiche(); setTimeout(() => document.querySelector("[data-actladd]")?.focus(), 0); return; }
   const g = t.closest("[data-actg]");
   if (g) {
     e.preventDefault();
@@ -773,8 +921,12 @@ document.addEventListener("keydown", (e) => {
   // Zone ouverte (résumé, Note, Résultat) : Échap la referme sans rien écrire, même si le focus l'a quittée, et ne
   // ferme pas la fiche.
   if (ED && e.key === "Escape" && ownsDrawer("activites") && !e.target.matches?.("textarea[data-pmdtxt]")) { e.preventDefault(); e.stopPropagation(); fermerEd(); return; }
-  if (ED && e.target.matches?.("[data-actedx]") && e.key === "Enter" && (ED.champ === "Activité" || e.ctrlKey || e.metaKey)) { e.preventDefault(); ED.v = e.target.value; enregistrerEd(); return; }
+  if (ED && e.target.matches?.("[data-actedx]") && e.key === "Enter" && (ED_LIGNE.includes(ED.champ) || e.ctrlKey || e.metaKey)) { e.preventDefault(); ED.v = e.target.value; enregistrerEd(); return; }
   if (e.key === "Escape" && S.rep) { S.rep = null; notifier(); e.stopPropagation(); }
+  // Sélecteur « + Lien » ouvert : Échap ferme d'abord la liste proposée (jetons.js), puis le sélecteur, pas la fiche.
+  if (e.key === "Escape" && LK && ownsDrawer("activites") && !e.target.closest?.(".pk-list") && !document.querySelector("#act-lk-pk .pk-list:not([hidden])")) {
+    e.preventDefault(); e.stopPropagation(); LK = null; renderFiche(); setTimeout(() => document.querySelector("[data-actladd]")?.focus(), 0); return;
+  }
   if (e.key === "Enter" && e.target.id === "af-titre") { e.preventDefault(); planifier(); }
 }, true);
 

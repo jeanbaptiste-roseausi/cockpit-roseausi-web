@@ -1835,6 +1835,25 @@ details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5p
 .act-dh .props { margin-top: 8px; }
 .chip.pp.act-pty .ic-sm, .act-dh .props .chip.pp > .ic-sm { width: 14px; height: 14px; }
 @media (max-width: 600px) { .act-ed-h { flex: 1 1 100%; } }
+/* Liens et Lien source modifiables depuis la fiche (15/12/2026) : croix sur chaque puce, « + Lien », sélecteur. */
+.act-liens .chips { align-items: center; min-width: 0; }
+.act-lk { padding: 0 2px 0 10px; gap: 2px; min-width: 0; }
+.act-lk a { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: inherit; text-decoration: none; }
+.act-lk a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-lk a:hover > span, .act-lk a:focus-visible > span { text-decoration: underline; }
+.act-lkx { appearance: none; border: 0; background: transparent; color: var(--ink-muted); font-weight: 800; font-size: 12px; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; flex: none; display: grid; place-items: center; }
+.act-lkx:hover, .act-lkx:focus-visible { background: var(--alert-50); color: var(--alert-strong); }
+.act-lkx:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) { .act-lkx { width: 30px; height: 30px; } .act-lk { padding-left: 11px; } .act-lk, .act-liens .chip { line-height: 26px; } }
+.act-lkp { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-alt); min-width: 0; }
+.act-lkp .picker { min-width: 0; }
+.act-lkp .pk-box input { font-size: 16px; }
+.act-src { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; min-width: 0; }
+.act-src-t { font-size: 13px; color: var(--ink-muted); }
+.act-src-v { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.act-src-a { min-width: 0; }
+.act-src-a > span { overflow: hidden; text-overflow: ellipsis; }
+.act-src-add { width: auto; display: inline-flex; min-height: 36px; }
 @media (max-width: 600px) {
   .actbloc { padding: 8px 10px; }
   .act-g { flex: 1 1 100%; }
