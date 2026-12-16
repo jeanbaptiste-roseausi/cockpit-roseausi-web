@@ -9,7 +9,7 @@ import { interRow } from "./journee.js";
 import { jetonsHTML } from "./jetons.js";
 import { gread, gstate, gsrc, filRow, jourLabel, agendaChip, agendasNonLus } from "./google.js";
 import { contenuHTML, bindContenu, oublierBlocs, boutonEditer, editionOuverte } from "./contenu.js";
-import { AIDE_PREPARATION, attrPreparer, boutonPreparer, chargerPrepas, depuisRdv, prepaDuRdv, prepaParmi, suivrePrepas } from "./preparation.js";
+import { AIDE_PREPARATION, attrPreparer, boutonPreparer, chargerPrepas, connaitreRdvs, depuisRdv, prepasDesRdvs, suivrePrepas } from "./preparation.js";
 import { classeCouleur, couleurDe, retenirCouleurs } from "./couleurs.js";
 import { ppTxt, ppLink, ppBtn, ppBand, saFold } from "./props.js";
 import { setTaskEtat } from "./todo.js";
@@ -110,7 +110,7 @@ function render() {
 // tenues, puis entrées du Journal de bord et fils Gmail par semaine). Repliés à l'ouverture de l'écran, choix gardé le
 // temps de la session (S.f.ouvert) ; une recherche ouvre les deux sans changer ce choix ; source Gmail, passé seul ouvert.
 // Événements de l'agenda principal et de l'agenda P&C sur 14 jours (07/12/2026, une seule lecture, CLE_AVENIR). Un
-// événement sans carte ouvre le formulaire de préparation prérempli ; avec sa carte (même règle que prepaDuRdv), il
+// événement sans carte ouvre le formulaire de préparation prérempli ; avec sa carte (associerPrepas, 16/12/2026), il
 // ouvre la fiche de la carte, avec son agent. Rien n'est créé dans Notion sans l'enregistrement du formulaire.
 const CLE_AVENIR = "agenda-14", JOURS_AVENIR = 14;
 const lireAvenir = (frais) => googleApi.agenda(frais, JOURS_AVENIR);
@@ -122,11 +122,15 @@ function agendaListe() {
   const d = S.data, q = nrm(S.f.q.trim()), today = jourParis(new Date());
   const ag = gread(CLE_AVENIR, lireAvenir, render);
   const maintenant = Date.now();
+  // Cartes des 14 jours en une fois, avant la recherche (16/12/2026) : une carte ne va qu'à un rendez-vous.
+  const tous = ag.data?.rendezVous || [];
+  if (ag.data) connaitreRdvs(tous);
+  const assoc = prepasDesRdvs(tous);
   // Un événement de plusieurs jours déjà commencé est rangé à aujourd'hui ; seuls ceux finis avant aujourd'hui sont écartés.
-  const evs = (ag.data?.rendezVous || [])
+  const evs = tous
     .filter((r) => r.jour >= today || (r.journee ? (r.fin ? r.fin > today : false) : jourParis(new Date(Date.parse(r.fin || r.debut) - 1)) >= today))
     .filter((r) => !q || nrm([r.titre, ...r.fiches.map((f) => f.nom)].join(" ")).includes(q))
-    .map((r) => ({ jour: r.jour < today ? today : r.jour, t: r.journee ? "" : r.debut, r, p: prepaDuRdv(r), fini: !r.journee && Date.parse(r.fin || r.debut) <= maintenant }));
+    .map((r) => ({ jour: r.jour < today ? today : r.jour, t: r.journee ? "" : r.debut, r, p: assoc.get(r) || null, fini: !r.journee && Date.parse(r.fin || r.debut) <= maintenant }));
   const liees = new Set(evs.map((x) => x.p?.id).filter(Boolean));
   const cartes = (d.preparations || []).filter((p) => !liees.has(p.id))
     .filter((p) => !q || nrm([p.titre, ...p.projets.map((id) => d.projetsNoms[id]), ...p.contacts.map((id) => d.contactsNoms[id])].join(" ")).includes(q))
@@ -219,7 +223,7 @@ function weeks(list) {
 
 // Calendrier à la semaine (POC) : colonnes par jour, échanges placés à leur heure ; sur téléphone, liste par jour.
 // Écran Agenda (07/12/2026) : les rendez-vous des agendas principal et P&C de la semaine affichée s'y ajoutent (lus
-// sur 8 semaines autour d'aujourd'hui au plus). Une carte Prépa et l'événement qu'elle prépare (règle de prepaDuRdv)
+// sur 8 semaines autour d'aujourd'hui au plus). Une carte Prépa et l'événement qu'elle prépare (associerPrepas)
 // ne font qu'un bloc, marqué Prépa, qui ouvre la carte. Un événement sans carte ouvre le formulaire de préparation
 // prérempli. Chaque bloc relié à un projet coloré prend la couleur du projet.
 const H0 = 7, H1 = 22, HH = 58, SEMAINES_MAX = 8;
@@ -236,14 +240,19 @@ const hm = (d) => `${d.getHours()}h${String(d.getMinutes()).padStart(2, "0")}`;
 const projetsRdv = (r) => (r.fiches || []).filter((f) => f.base === "projets").map((f) => f.id);
 const pistesRdv = (r) => (r.fiches || []).filter((f) => f.base === "pistes").map((f) => f.id);
 
+/** Rendez-vous de la semaine, sans filtre. */
+function rdvSemaineTous(ag, mon, end) {
+  return (ag?.data?.rendezVous || []).filter((r) => {
+    const t = r.journee ? parseD(r.jour) : new Date(r.debut);
+    const fin = r.journee && r.fin ? parseD(r.fin) : t;
+    return t < end && (fin > mon || t >= mon);
+  });
+}
 /** Rendez-vous de la semaine, filtrés par rattachement et recherche (le format ne s'applique pas à un rendez-vous). */
 function rdvSemaine(ag, mon, end) {
   const f = S.f, q = nrm(f.q.trim());
   if (f.src) return [];
-  return (ag?.data?.rendezVous || []).filter((r) => {
-    const t = r.journee ? parseD(r.jour) : new Date(r.debut);
-    const fin = r.journee && r.fin ? parseD(r.fin) : t;
-    if (!(t < end && (fin > mon || t >= mon))) return false;
+  return rdvSemaineTous(ag, mon, end).filter((r) => {
     const pj = projetsRdv(r), pi = pistesRdv(r);
     if (f.lien === "none" && (pj.length || pi.length)) return false;
     if (f.lien === "pistes" && !pi.length) return false;
@@ -276,9 +285,12 @@ function elementsSemaine(list, mon, end) {
   const ag = lireSemaine(mon);
   const rdvs = rdvSemaine(ag, mon, end);
   const cartes = entrees.filter((e) => e.prepaCarte || (e.tags || []).includes("Prépa"));
+  // Association sur tous les rendez-vous de la semaine, avant les filtres (16/12/2026) : titre d'abord, puis l'heure à
+  // 15 minutes au plus, une carte pour un seul rendez-vous, quel que soit l'ordre des rendez-vous.
+  const assoc = prepasDesRdvs(rdvSemaineTous(ag, mon, end), cartes);
   const prises = new Set();
   const out = rdvs.map((r) => {
-    const p = prepaParmi(r, cartes.filter((c) => !prises.has(c.id)));
+    const p = assoc.get(r) || null;
     if (p) prises.add(p.id);
     return { k: "r", r, p, journee: !!r.journee, date: r.journee ? r.jour : r.debut, couleur: couleurDe([...(p?.projets || []), ...projetsRdv(r)]) };
   });

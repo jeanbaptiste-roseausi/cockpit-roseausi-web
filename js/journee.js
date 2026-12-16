@@ -13,7 +13,7 @@ import { croixAnnuler } from "./annuler.js";
 import { chargerSante, ligneSanteJournee, suivreSante } from "./sante.js";
 import { gread, gstate, gsrc, rdvRow, filRow, jourLabel, agendasNonLus } from "./google.js";
 import { estFilGmail, ouvrirFicheMail } from "./mail.js";
-import { boutonRdv, chargerPrepas, suivrePrepas } from "./preparation.js";
+import { boutonRdv, chargerPrepas, connaitreRdvs, suivrePrepas } from "./preparation.js";
 import { $, esc, ic, fd, toast, taSpan, syncOf, syncSpan, staleBanner, chip, etatChip } from "./ui.js";
 import { forceeChip } from "./meteo.js";
 import { chargerListe as chargerActivites, groupeJournee, repereActivite, suivreActivites, verifierRetours } from "./activites.js";
@@ -251,6 +251,8 @@ function renderJ() {
   // Lot 5b : agenda et mails, chacun avec sa source et son heure ; une panne de Google reste dans son bloc.
   const ag = gread("agenda", googleApi.agenda, renderJ), ml = gread("a-traiter", googleApi.aTraiter, renderJ);
   const agSt = gstate(ag, { quoi: "Google Agenda" }), mlSt = gstate(ml, { quoi: "Gmail" });
+  // Rendez-vous du jour connus de preparation.js (16/12/2026) : une carte Prépa ne va qu'à un seul d'entre eux.
+  if (ag.data) connaitreRdvs(ag.data.rendezVous);
   const prochain = ag.data?.rendezVous.find((r) => !r.journee && r.jour === d.date && Date.parse(r.fin || r.debut) > Date.now());
   const parJour = ag.data ? ag.data.jours.map((j) => [j, ag.data.rendezVous.filter((r) => r.jour === j)]) : [];
   const parts = bb ? briefParts(bb) : null;

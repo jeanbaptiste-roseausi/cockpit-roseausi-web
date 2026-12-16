@@ -5,16 +5,18 @@
 // la carte s'ouvre. La synchro Plaud de nuit la reconnaît et la complète après la réunion.
 //
 // Les cartes Prépa connues (de la veille aux jours suivants) sont gardées ici : un rendez-vous qui a déjà sa
-// préparation (même jour, heure à moins de 90 minutes, ou même titre) montre « Préparation » au lieu de « Préparer ».
+// préparation montre « Préparation » au lieu de « Préparer ».
+// 16/12/2026 : l'écart de 90 minutes est abandonné. Une carte va au rendez-vous du même jour qui porte son titre, à
+// défaut au rendez-vous à 15 minutes au plus, et jamais à plus d'un rendez-vous (associerPrepas, prepa_rdv.js). Les
+// rendez-vous connus du jour (Ma journée, Journal sur 14 jours) sont gardés ici pour que chaque écran tranche pareil.
 import { journalApi } from "./api.js";
+import { associerPrepas, jourParis } from "./prepa_rdv.js";
 import { jetonsHTML } from "./jetons.js";
 import { $, esc, ic, nrm, toast } from "./ui.js";
 
 /** Aide grisée de la zone Préparation (placeholder, jamais enregistrée). */
 export const AIDE_PREPARATION = "Objectifs, questions à poser, points à aborder…";
-const ECART_MS = 90 * 60_000;
 
-const jourParis = (iso) => iso ? new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris" }).format(new Date(/T/.test(iso) ? iso : iso + "T12:00:00Z")) : "";
 const heureParis = (iso) => iso && /T/.test(iso) ? new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso)) : "";
 const plusJours = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -34,16 +36,37 @@ export async function chargerPrepas(frais = false) {
 /** La vue `f` se redessine quand les cartes Prépa changent. */
 export function suivrePrepas(f) { P.abonnes.add(f); }
 
-/** Carte Prépa d'un rendez-vous : même jour (Paris), heure à moins de 90 minutes ou même titre. */
-export function prepaDuRdv(r) {
-  return P.liste ? prepaParmi(r, P.liste) : null;
+// ---------------- Rendez-vous connus et association ----------------
+
+/** Rendez-vous de l'agenda déjà lus, par clé (agenda et identifiant). */
+const RDV = new Map();
+const cleRdv = (r) => `${r.agenda || ""}:${r.id ?? ""}`;
+
+/**
+ * Retient les rendez-vous lus par un écran (liste complète, avant tout filtre). Ceux des mêmes jours, lus avant, sont
+ * remplacés : un rendez-vous supprimé de l'agenda ne garde pas une carte.
+ */
+export function connaitreRdvs(liste) {
+  const rs = (liste || []).filter((r) => r?.debut && r.id != null);
+  const jours = new Set(rs.map((r) => jourParis(r.debut)));
+  for (const [k, r] of RDV) if (jours.has(jourParis(r.debut))) RDV.delete(k);
+  for (const r of rs) RDV.set(cleRdv(r), r);
 }
-/** Même règle sur une liste de cartes donnée (écran Agenda, 07/12/2026 : cartes de la semaine affichée). */
-export function prepaParmi(r, liste) {
-  if (!r?.debut || !liste?.length) return null;
-  const j = jourParis(r.debut), t = Date.parse(r.debut), titre = nrm(r.titre || "").trim();
-  return liste.find((p) => p.date && jourParis(p.date) === j
-    && ((/T/.test(p.date) && /T/.test(r.debut) && Math.abs(Date.parse(p.date) - t) < ECART_MS) || (titre && nrm(p.titre).trim() === titre))) || null;
+
+/**
+ * Carte Prépa d'un rendez-vous (16/12/2026) : association commune (associerPrepas) avec les autres rendez-vous connus
+ * du même jour, ou ceux de `rdvs` s'ils sont donnés. Sans autre rendez-vous connu, titre égal ou 15 minutes au plus.
+ */
+export function prepaDuRdv(r, rdvs) {
+  if (!r?.debut || !P.liste?.length) return null;
+  const j = jourParis(r.debut), k = r.id != null ? cleRdv(r) : null;
+  const autres = (rdvs || [...RDV.values()]).filter((x) => x !== r && x?.debut && (k == null || x.id == null || cleRdv(x) !== k) && jourParis(x.debut) === j);
+  return associerPrepas([r, ...autres], P.liste).get(r) || null;
+}
+
+/** Cartes des rendez-vous donnés, en une fois : Map rendez-vous → carte (cartes Prépa connues par défaut). */
+export function prepasDesRdvs(rdvs, cartes = P.liste) {
+  return associerPrepas(rdvs, cartes || []);
 }
 
 // ---------------- Boutons ----------------
