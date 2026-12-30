@@ -236,13 +236,17 @@ body.dr-open .main-col { visibility: hidden; }
 .fil ol { list-style: none; margin: 0; padding: 0 0 0 2px; display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
 .fil li { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
 .fil li + li::before { content: "›"; flex: none; padding: 0 3px; color: var(--ink-subtle); font-size: 15px; }
-.fil button, .fil span { display: block; min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/32px var(--font-body); min-height: 32px; padding: 0 6px; border-radius: 6px; }
+.fil button, .fil span { display: block; min-width: 0; max-width: calc(16em + 18px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/32px var(--font-body); min-height: 32px; padding: 0 6px; border-radius: 6px; }
 .fil button { appearance: none; border: 0; background: transparent; color: var(--teal-strong); cursor: pointer; }
 .fil button:hover { background: var(--teal-25); text-decoration: underline; }
 .fil.mesure li { flex-shrink: 0; }
 .fil .fa-cur { flex-shrink: 0.5; }
 .fil .fa-cur span { color: var(--ink); font-weight: 700; }
-.fil .fa-ell { flex: none; }
+/* Icône du type d'objet (30/12/2026) : en ligne avant le nom, qui garde ainsi ses points de suspension ; couleur du
+   texte (teal si cliquable). L'étape ne se réduit jamais sous « › » + icône + début du nom : l'icône reste entière. */
+.fil svg.ic { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
+.fil li { min-width: 56px; }
+.fil .fa-ell { flex: none; min-width: 0; }
 .fil .fa-ell span { color: var(--ink-subtle); padding: 0 4px; }
 .fil li { overflow: hidden; }
 .fil button:focus-visible { outline-offset: -3px; }
@@ -253,7 +257,7 @@ body.dr-open .main-col { visibility: hidden; }
   .dr-top .fil:empty { display: none; }
   .dr-top::before { content: ""; flex: 1; }
   body.ag-typing .dr-top .fil { display: none; } /* clavier ouvert : la place va au fil Agent */
-  .fil button, .fil span { max-width: 11em; font-size: 12.5px; padding: 0 4px; }
+  .fil button, .fil span { max-width: calc(11em + 18px); font-size: 12.5px; padding: 0 4px; }
 }
 .dr-top .kind { flex: 1; min-width: 0; font: 700 11.5px var(--font-body); text-transform: uppercase; letter-spacing: 2px; color: var(--ink-subtle); padding-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.ghost { border-color: transparent; background: transparent; }

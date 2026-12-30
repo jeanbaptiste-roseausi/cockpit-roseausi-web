@@ -3,6 +3,8 @@
 export const $ = (s, el = document) => el.querySelector(s);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const ic = (n, cl = "") => `<svg class="ic ${cl}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+/** Icône d'une fiche d'échange selon son canal (adresse #/echange/<canal>/<id>, carte du Journal) : recherche et fil d'Ariane. */
+export const ICONE_ECH = { mail: "mail", rdv: "cal", linkedin: "in", journal: "note" };
 export const nrm = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export const initials = (n) => {

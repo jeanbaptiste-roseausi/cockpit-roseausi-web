@@ -188,7 +188,7 @@ function ecranReseau() {
 }
 
 // Fil d'Ariane des fiches (ariane.js, 03/12/2026) : il remplace la pile ficheStack et le bouton Retour de l'en-tête.
-configurerAriane({ libelle: (id) => ROUTES.find((x) => x.id === id)?.label ?? id, fermer: () => closeDrawer() });
+configurerAriane({ libelle: (id) => ROUTES.find((x) => x.id === id)?.label ?? id, icone: (id) => ROUTES.find((x) => x.id === id)?.icon, fermer: () => closeDrawer() });
 
 function route() {
   if (!session) return;

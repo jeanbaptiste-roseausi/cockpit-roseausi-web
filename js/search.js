@@ -9,7 +9,7 @@ import { hrefLigne } from "./echanges.js";
 import { contactIndex } from "./contacts.js";
 import { taskIndex } from "./todo.js";
 import { pisteIndex, lab as pisteLab } from "./pistes.js";
-import { $, esc, ic, av, nrm, etatLabel, fd } from "./ui.js";
+import { $, esc, ic, av, nrm, etatLabel, fd, ICONE_ECH } from "./ui.js";
 
 // Échanges : une lecture par texte cherché, gardée le temps de la session de recherche.
 const ECH = new Map();
@@ -17,7 +17,6 @@ function echangesDe(q) {
   if (!ECH.has(q)) ECH.set(q, contactsApi.rechercheEchanges(q).then((r) => r.resultats || []).catch(() => null));
   return ECH.get(q);
 }
-const ICONE_ECH = { mail: "mail", rdv: "cal", linkedin: "in", journal: "note" };
 
 let data = null, loading = null, box = null;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

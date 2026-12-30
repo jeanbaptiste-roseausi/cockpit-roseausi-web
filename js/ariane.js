@@ -11,7 +11,10 @@
 // Chaque entrée de l'historique du navigateur reçoit un numéro (history.state.ariane) : un clic sur une étape
 // recule d'autant d'entrées (history.go), pour que Précédent et Suivant restent cohérents avec le fil. Si les
 // numéros ne correspondent plus (appli relancée, historique perdu), le clic change simplement l'adresse.
-import { $, esc } from "./ui.js";
+//
+// Depuis le 30/12/2026, chaque nom est précédé de l'icône de son type d'objet, déduite de l'adresse (iconeDe) : rien
+// n'attend la fiche, rien de plus n'est gardé. Le type est aussi donné au survol et aux lecteurs d'écran.
+import { $, esc, ic, ICONE_ECH } from "./ui.js";
 
 const CLE = "cockpit.ariane";
 const tel = () => window.matchMedia("(max-width: 900px)").matches;
@@ -20,6 +23,7 @@ let depart = null; // { vue, libelle }
 let pile = [];     // [{ hash, vue, nature, titre, pos }]
 let pos = Number.isInteger(history.state?.ariane) ? history.state.ariane : 0;
 let libelleDe = (vue) => vue;
+let iconeEcran = () => undefined;
 let fermer = () => {};
 
 function lire() {
@@ -42,7 +46,7 @@ function numeroter() {
   return pos;
 }
 
-export function configurerAriane(o) { libelleDe = o.libelle; fermer = o.fermer; }
+export function configurerAriane(o) { libelleDe = o.libelle; iconeEcran = o.icone; fermer = o.fermer; }
 
 /** Vue de l'écran de départ (fermeture de la fiche), ou null si aucun fil. */
 export const vueDepart = () => depart?.vue ?? null;
@@ -111,16 +115,32 @@ function observer() {
 
 const libelle = (e) => e.titre || e.nature || "Fiche";
 
+/**
+ * Icône d'une fiche d'après son adresse. Une fiche porte l'icône de son écran (tâche, contact, projet, piste…), sauf
+ * les échanges : mail ouvert depuis À traiter ou Ma journée, carte du Journal, fiches #/echange/<canal>/<id>.
+ */
+function iconeDe(hash, vue) {
+  if (vue === "a-traiter" || vue === "journee") return ICONE_ECH.mail;
+  if (vue === "journal") return ICONE_ECH.journal;
+  if (vue === "echange") return ICONE_ECH[hash.split("/")[2]] || "note";
+  return iconeEcran(vue) || "note";
+}
+
 /** Rendu dans #dr-fil : tout le chemin, ou (s'il ne tient pas sur une ligne) départ, « … », deux dernières fiches. */
 function rendre() {
   const nav = $("#dr-fil");
   if (!nav) return;
   if (!depart || !pile.length) { nav.innerHTML = ""; return; }
-  const item = (lab, attrs, cur = false) => cur
-    ? `<li class="fa-cur"><span aria-current="page" title="${esc(lab)}">${esc(lab)}</span></li>`
-    : `<li><button type="button" ${attrs} title="${esc(lab)}">${esc(lab)}</button></li>`;
-  const dep = item(depart.libelle, `data-fil="depart"`);
-  const fiche = (e, i) => item(libelle(e), `data-fil="${i}"`, i === pile.length - 1);
+  // Type et nom (« Projet, Factorial ») au survol et pour un lecteur d'écran. La fiche courante est un lien inactif
+  // (role="link", aria-disabled) : sans rôle, un span n'annonce pas son aria-label.
+  const item = (type, lab, icone, attrs, cur = false) => {
+    const nom = esc(type && type !== lab ? `${type}, ${lab}` : lab), dedans = ic(icone) + esc(lab);
+    return cur
+      ? `<li class="fa-cur"><span role="link" aria-disabled="true" aria-current="page" aria-label="${nom}" title="${nom}">${dedans}</span></li>`
+      : `<li><button type="button" ${attrs} aria-label="${nom}" title="${nom}">${dedans}</button></li>`;
+  };
+  const dep = item("Écran", depart.libelle, iconeEcran(depart.vue) || "note", `data-fil="depart"`);
+  const fiche = (e, i) => item(e.nature, libelle(e), iconeDe(e.hash, e.vue), `data-fil="${i}"`, i === pile.length - 1);
   const tout = () => dep + pile.map(fiche).join("");
   const court = () => {
     const cache = pile.slice(0, -2).map(libelle).join(" › ");
