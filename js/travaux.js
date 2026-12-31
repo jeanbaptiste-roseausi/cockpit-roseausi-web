@@ -13,7 +13,7 @@
 import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast } from "./ui.js";
 import { iconeDe, iconeVue } from "./ariane.js";
-import { depingler, epingler, filAffiche, filsAffiches, ouvrirAgent } from "./agent.js";
+import { depingler, epingler, filAffiche, filsAffiches, ouvrirAgent, preparerDans } from "./agent.js";
 
 const VITE = 5000, LENT = 60_000;
 const VUE = { contact: "contacts", tache: "todo", projet: "projets", piste: "pistes", echange: "journal", mail: "a-traiter" };
@@ -240,12 +240,24 @@ function peindreTete() {
   $("#agts-t").textContent = conv ? conv.nom : "Agents";
   if (conv) $("[data-agts-fiche]").textContent = conv.type === "ecran" ? "Voir l'écran" : conv.type === "mail" ? "Voir le mail" : "Voir la fiche";
 }
-function repondre(l) {
+function repondre(l, ecrire = !tel()) {
   conv = l;
   FINIS.delete(l.cle); peindreFini();
   peindreTete(); epingler(l);
   // Au clavier, la saisie est prête. Sur téléphone, elle ouvrirait le clavier par-dessus la réponse à lire.
-  (tel() ? $("[data-agts-retour]") : $("#agts-c [data-ag-in]") ?? $("[data-agts-retour]")).focus({ preventScroll: true });
+  const ta = ecrire ? $("#agts-c [data-ag-in]") : null;
+  (ta ?? $("[data-agts-retour]")).focus({ preventScroll: true });
+  ta?.setSelectionRange(ta.value.length, ta.value.length);
+}
+/**
+ * Demande depuis la recherche (lot 3) : la conversation s'ouvre dans le panneau, saisie prête, texte déjà écrit s'il y en a
+ * un. Rien ne part sans Envoyer. l : { cle, type, id, nom }.
+ */
+export function demanderA(l, texte = "") {
+  if (tel() && document.querySelector(".ed.plein:not([hidden])")) { toast("Enregistre ou ferme d'abord l'éditeur.", "err"); return; }
+  if (!ouvert) ouvrir(document.querySelector("#drawer.on [data-act='agents']") || document.querySelector(".top [data-act='agents']"));
+  preparerDans(l.cle, texte);
+  repondre(liste?.lignes.find((x) => x.cle === l.cle) ?? l, true);
 }
 function retourListe() {
   const cle = conv.cle;

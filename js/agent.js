@@ -74,7 +74,40 @@ const ouvert = () => (tel() ? ouvertTel : !!PREF.ouvert);
 const F = new Map();
 // Saisie pendant la réflexion (07/12/2026) : imgs = images du brouillon (réduites, prêtes à partir) ; file = message
 // mis en attente pendant un échange ({ c, texte, images, ecran }), un seul par fil, qui part tout seul à la réponse.
-const st = (k) => F.get(k) ?? F.set(k, { fil: null, info: null, busy: false, err: "", draft: "", imgs: [], file: null, prog: "", attente: "", arret: false, enCours: null, etapes: [] }).get(k);
+const st = (k) => F.get(k) ?? F.set(k, { fil: null, info: null, busy: false, err: "", draft: "", imgs: [], file: null, prog: "", attente: "", arret: false, enCours: null, etapes: [], ...reprendre(k) }).get(k);
+
+// Brouillons de saisie gardés (suivi des agents, lot 3, 31/12/2026) : le texte commencé dans une conversation survit à un
+// rechargement, une mise à jour ou une session perdue. Une entrée par fil dans ce navigateur, texte seulement (les images
+// sont trop lourdes), 30 jours. Rien ne repart tout seul : un message en attente, ou parti juste avant le rechargement
+// et jamais arrivé au serveur, revient dans la saisie.
+const BR = "cockpit.brouillon.", BR_JOURS = 30;
+const joindre = (...l) => l.filter((x) => x && x.trim()).join("\n");
+function garderBrouillon(k, s) {
+  const e = s.busy && s.enCours ? { t: s.enCours.texte, le: s.enCours.cree_le } : s.aVerifier ?? null;
+  const o = { t: s.draft, f: s.file?.texte || "", e: e?.t ? e : null, im: s.imgs.length + (s.file?.images.length || 0) + (s.perdues || 0) };
+  const v = joindre(o.t, o.f) || o.e ? JSON.stringify(o) : "";
+  if (v === (s.garde ?? "")) return;
+  s.garde = v;
+  try { if (v) localStorage.setItem(BR + k, JSON.stringify({ ...o, le: Date.now() })); else localStorage.removeItem(BR + k); } catch { /* stockage indisponible */ }
+}
+function lireBrouillon(cle) {
+  try { const o = JSON.parse(localStorage.getItem(cle)); return o && Date.now() - o.le < BR_JOURS * 86_400_000 ? o : null; } catch { return null; }
+}
+function reprendre(k) {
+  const o = lireBrouillon(BR + k);
+  // garde : ce qui est écrit diffère de l'état repris, la première sauvegarde le remet à plat.
+  return o ? { draft: joindre(o.f, o.t), aVerifier: o.e?.t ? o.e : null, perdues: Number(o.im) || 0, garde: "?" } : {};
+}
+/** Message parti juste avant un rechargement : s'il n'est pas dans le fil du serveur, il revient dans la saisie. */
+function verifierEnvoi(s) {
+  const e = s.aVerifier;
+  if (!e || s.busy || !Array.isArray(s.fil)) return;
+  s.aVerifier = null;
+  const t0 = Date.parse(e.le) - 120_000; // horloges du serveur et du poste
+  if (!s.fil.some((m) => m.auteur === "jb" && String(m.texte || "").trim() === e.t.trim() && Date.parse(m.cree_le) >= t0)) s.draft = joindre(e.t, s.draft);
+  else if (!s.draft.trim()) s.perdues = 0;
+}
+try { for (const k of Object.keys(localStorage)) if (k.startsWith(BR) && !lireBrouillon(k)) localStorage.removeItem(k); } catch { /* stockage indisponible */ }
 // Étapes en direct (27/11/2026) : gardées par réponse de l'agent, repliées sous « N étapes » (le temps de la session).
 const ETAPES = new Map();
 const DECOCHE = new Map(); // geste groupé → lignes décochées
@@ -521,7 +554,7 @@ function filHTML(c, s, ou) {
     <div class="ag-list" id="ag-list${x}">${list}${live}${prog}</div>
     ${s.err ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(s.err)}</span></div>` : ""}
     <form class="ag-form on${s.busy ? " occupe" : ""}" data-ag-form="1">
-      ${pjHTML(s)}
+      ${pjHTML(s)}${s.perdues && s.draft.trim() ? `<p class="small muted ag-perdues">${s.perdues > 1 ? "Les images jointes n'ont pas été gardées. Joins-les" : "L'image jointe n'a pas été gardée. Joins-la"} de nouveau si besoin.</p>` : ""}
       <label class="sr" for="ag-in${x}">Ton message à l'agent</label>
       <textarea id="ag-in${x}" data-ag-in rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(s.busy ? (tel() ? "Ton message suivant" : "Écris la suite, elle partira quand l'agent aura fini.") : tel() ? PH_TEL : PH)}">${esc(s.draft)}</textarea>
       <input type="file" id="ag-file${x}" data-ag-fichier class="sr" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" aria-hidden="true">
@@ -541,6 +574,7 @@ function renvoiHTML() {
 
 function peindreDans(el, c, ou, keepFocus, avant = "") {
   const s = st(c.key);
+  garderBrouillon(c.key, s);
   const ta = $("[data-ag-in]", el);
   const foc = keepFocus || (ta && document.activeElement === ta);
   const sel = ta ? [ta.selectionStart, ta.selectionEnd] : null;
@@ -564,6 +598,7 @@ function paintPin(keepFocus = false) {
 }
 /** Redessine le fil c là où il est affiché : écran ou fiche, panneau Agents, ou les deux. */
 function peindre(c, keepFocus = false) {
+  garderBrouillon(c.key, st(c.key)); // même si le fil n'est plus affiché
   const dansPin = hotePin().contains(document.activeElement);
   if (cible().key === c.key) paint(keepFocus && !dansPin);
   if (PIN?.key === c.key) paintPin(keepFocus);
@@ -637,6 +672,7 @@ async function charger(c, force = false, garderErreur = false) {
     // Échange encore en cours sur le serveur, lancé avant un rechargement de la page (09/12/2026) : le fil est relu
     // jusqu'à la réponse (ou jusqu'à la notification de fin, qui le relit tout de suite).
     s.serveur = !s.busy && !!r.enCours;
+    verifierEnvoi(s);
     clearTimeout(s.relecture);
     if (s.serveur) s.relecture = setTimeout(() => { if (s.serveur) charger(c, true, true); }, 5000);
   }
@@ -677,6 +713,7 @@ async function envoyer(msg, ici = null, root = document) {
   // l'agent au fur et à mesure. Si l'échange échoue, le texte revient dans la saisie.
   const ecran = q ? q.ecran : c.type === "ecran" ? ecranDe(c) : null;
   s.busy = true; s.arret = false; s.attente = ""; s.err = ""; s.serveur = false; s.coupe = false; s.c = c;
+  if (!q) s.perdues = 0;
   s.avant = idMax(s.fil); const tour = s.tour = (s.tour || 0) + 1;
   // Le message en attente qui part laisse la saisie telle quelle (Jean-Baptiste a pu commencer le suivant).
   if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of saisies(c.key)) { ta.value = ""; grandir(ta); } }
@@ -867,6 +904,17 @@ export function epingler(l) {
   // Un fil déjà lu a pu avancer depuis (autre appareil, autre écran) : il est relu, sans effacer ce qui est affiché.
   if (!s.busy) charger(PIN, true, true);
 }
+/** Texte ajouté à la saisie d'un fil, à la suite de ce qui y est déjà (demande depuis la recherche). Rien n'est envoyé. */
+export function preparerDans(key, texte) {
+  const s = st(key);
+  if (texte && !s.draft.split("\n").includes(texte)) s.draft = joindre(s.draft, texte);
+}
+const NOMS_ECRANS = { journee: "Ma journée", ensemble: "Vue d'ensemble", pistes: "Pistes", contacts: "Contacts", journal: "Journal", projets: "Projets", todo: "Actions" };
+/** Fil de l'écran affiché, fiche ouverte ou pas, sous la forme d'une ligne du panneau Agents. */
+export function ligneEcran() {
+  const v = document.querySelector(".main-col")?.dataset.vue, w = FIL_DE[v] ?? v, id = ECRANS.includes(w) ? w : "journee";
+  return { cle: `ecran:${id}`, type: "ecran", id, nom: NOMS_ECRANS[id] };
+}
 export function depingler() { PIN = null; hotePin().innerHTML = ""; }
 
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", auPremierPlan);
@@ -941,6 +989,7 @@ async function ajouterImages(files, c) {
     try { const im = await reduire(f); if (s.imgs.length < MAX_IMAGES) s.imgs.push(im); }
     catch { toast("Cette image ne se lit pas. Essaie une capture ou une photo.", "err"); }
   }
+  if (ok.length) s.perdues = 0;
   peindre(c, true);
 }
 
@@ -1367,7 +1416,8 @@ function bindFil(root, qui = cible) {
   root.addEventListener("input", (e) => {
     if (!estSaisie(e.target)) return;
     const k = qui().key;
-    st(k).draft = e.target.value; grandir(e.target);
+    const s = st(k);
+    s.draft = e.target.value; garderBrouillon(k, s); grandir(e.target);
     // Même fil ouvert des deux côtés : les deux saisies restent identiques.
     for (const t of saisies(k)) if (t !== e.target) { t.value = e.target.value; grandir(t); }
   });

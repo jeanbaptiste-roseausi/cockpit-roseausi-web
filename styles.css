@@ -2124,3 +2124,13 @@ body.ed-on #agts { z-index: 84; } /* l'éditeur d'un mail (85) passe devant */
   .agts-c .ag { gap: 8px; }
   body.ag-typing #agts { top: var(--vv-t, 0px); bottom: auto; height: var(--vv-h, 100%); }
 }
+
+/* Suivi des agents, lot 3 (31/12/2026) : demande à un agent depuis la recherche, brouillons gardés. */
+.sr-l { display: flex; align-items: center; gap: 2px; }
+.sr-l > a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sr-ag { flex: none; width: 40px; height: 40px; color: var(--teal); }
+.sr-libre { display: flex; gap: 8px; align-items: center; width: 100%; min-height: 44px; margin-top: 6px; padding: 7px 8px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); font: 14px var(--font-body); text-align: left; cursor: pointer; }
+.sr-libre:hover, .sr-libre:focus-visible { background: var(--teal-25); }
+.sr-libre span:last-child { min-width: 0; }
+.sr-libre small { display: block; color: var(--ink-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-perdues { grid-column: 1 / -1; margin: 0; }
