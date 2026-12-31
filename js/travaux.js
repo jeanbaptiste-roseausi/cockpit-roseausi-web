@@ -125,14 +125,33 @@ function peindreFini() {
   if (h !== finiHTML) { finiHTML = h; el.innerHTML = h; }
   placerFini();
 }
-/** Le message est en haut ; s'il couvrait le champ en cours de saisie, il passe en bas, au-dessus des onglets. */
+/**
+ * Le message est en haut à droite. S'il y couvrait l'en-tête, les boutons ou la saisie d'une conversation, ou le champ en
+ * cours de saisie, il passe à gauche de cette conversation, ou juste sous ses boutons, sinon en bas.
+ */
 function placerFini() {
   const m = $("#fini .fini"), a = document.activeElement;
   if (!m) return;
-  m.classList.remove("bas");
-  if (!a?.matches?.("input, textarea, [contenteditable='true']")) return;
-  const x = m.getBoundingClientRect(), y = a.getBoundingClientRect();
-  if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) m.classList.add("bas");
+  m.classList.remove("bas"); m.style.top = m.style.right = "";
+  // Sur téléphone, le panneau Agents ouvert cache les autres conversations.
+  const zones = [...(ouvert && tel() ? $("#agts") : document).querySelectorAll(".agts-h, .agp-h, .ag-top, .ag-form")];
+  if (a?.matches?.("input, textarea, [contenteditable='true']")) zones.push(a);
+  const pris = zones.filter((z) => z.getClientRects().length).map((z) => [z, z.getBoundingClientRect()]);
+  const bas = window.visualViewport ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
+  const gene = () => {
+    const x = m.getBoundingClientRect();
+    if (x.left < 8 || x.bottom > bas) return [m, x];
+    return pris.find(([, y]) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom);
+  };
+  const g = gene();
+  if (!g) return;
+  const cadre = g[0].closest(".agp, #agts, .dr-side");
+  const essayer = (cote, px) => { m.style[cote] = `${Math.round(px)}px`; if (!gene()) return true; m.style[cote] = ""; return false; };
+  const gauche = () => !tel() && essayer("right", window.innerWidth - cadre.getBoundingClientRect().left + 16);
+  const dessous = () => { const t = cadre.querySelector(".ag-top"); return !!t && essayer("top", t.getBoundingClientRect().bottom + 8); };
+  // Dans une fiche, la gauche est prise par les boutons de la fiche : sous ceux de la conversation d'abord.
+  if (cadre && (cadre.matches(".dr-side") ? dessous() || gauche() : gauche() || dessous())) return;
+  m.classList.add("bas");
 }
 $("#fini").addEventListener("click", (e) => {
   const g = e.target.closest("[data-fini]")?.dataset.fini;
@@ -144,6 +163,9 @@ $("#fini").addEventListener("click", (e) => {
   if (conv) retourListe(); else ouvrir(document.querySelector("#drawer.on [data-act='agents']") || document.querySelector(".top [data-act='agents']"));
 });
 document.addEventListener("focusin", placerFini);
+// Fenêtre Agent déplacée ou agrandie, page redimensionnée.
+document.addEventListener("pointerup", () => setTimeout(placerFini, 0));
+window.addEventListener("resize", placerFini);
 
 // ---------------------------------------------------------------------------------------------
 // Bouton de l'en-tête
@@ -227,6 +249,7 @@ function repondre(l) {
 }
 function retourListe() {
   const cle = conv.cle;
+  FINIS.clear(); peindreFini(); // la liste les montre, comme à l'ouverture du panneau
   document.body.classList.remove("ag-typing"); // la saisie disparaît, le clavier du téléphone avec
   conv = null; depingler(); peindreTete(); panneauHTML = ""; peindrePanneau(); relire();
   ([...document.querySelectorAll("#agts [data-tv-rep]")].find((b) => b.dataset.tvRep === cle) ?? $("[data-agts-close]")).focus({ preventScroll: true });

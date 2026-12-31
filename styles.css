@@ -2117,7 +2117,6 @@ details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5p
 .agts-c .ag-list { max-height: none; min-height: 0; }
 .agts-c .ag-gls { max-height: none; }
 .agts-c .btn { min-height: 34px; }
-@media (min-width: 1000px) { body:has(#agts.conv:not([hidden])) .fini { right: 496px; } } /* à côté, pas sur les gestes */
 body.ed-on #agts { z-index: 84; } /* l'éditeur d'un mail (85) passe devant */
 @media (max-width: 900px) {
   #agts.conv { width: auto; }
