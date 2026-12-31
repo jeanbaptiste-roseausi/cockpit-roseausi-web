@@ -3,14 +3,17 @@
 //
 // Le bouton est dans l'en-tête de tous les écrans et des fiches. Il porte le nombre de travaux qui attendent
 // Jean-Baptiste (groupe À toi) et un point quand un agent travaille. Le panneau liste tous les fils, en trois groupes ;
-// une ligne ouvre la conversation (ouvrirAgent de agent.js). Répondre se fait dans la conversation, pas ici.
+// une ligne ouvre la conversation dans sa fiche ou son écran (ouvrirAgent de agent.js).
+//
+// Lot 2 (31/12/2026) : « Répondre » ouvre la conversation dans le panneau même, avec tous ses gestes, sans quitter
+// l'écran ni la fiche ouverte (epingler de agent.js). La flèche ramène à la liste.
 //
 // La liste vient de GET /agent/travaux : relue toutes les 5 secondes quand un travail tourne, sinon chaque minute, au
 // retour au premier plan, à chaque demande et à chaque fin. Jamais quand la page est cachée.
 import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast } from "./ui.js";
 import { iconeDe, iconeVue } from "./ariane.js";
-import { filAffiche, ouvrirAgent } from "./agent.js";
+import { depingler, epingler, filAffiche, filsAffiches, ouvrirAgent } from "./agent.js";
 
 const VITE = 5000, LENT = 60_000;
 const VUE = { contact: "contacts", tache: "todo", projet: "projets", piste: "pistes", echange: "journal", mail: "a-traiter" };
@@ -28,7 +31,7 @@ const FINS = {
 const ECHECS = ["pas_abouti", "mail_non_parti"], A_RELIRE = ["brouillon", "copier", "mail_non_parti"];
 const GROUPES = [["a_toi", "À toi"], ["en_cours", "En cours"], ["recents", "Récents"]];
 
-let liste = null, erreur = false, ouvert = false, ouvreur = null;
+let liste = null, erreur = false, ouvert = false, ouvreur = null, conv = null; // conv : ligne dont la conversation est ouverte dans le panneau
 const tel = () => window.matchMedia("(max-width: 900px)").matches;
 const connecte = () => !!document.querySelector(".top [data-act='agents']");
 const hrefDe = (l) => `#/${l.type === "ecran" ? l.id : `${VUE[l.type]}/${l.id}`}`;
@@ -70,18 +73,17 @@ async function marquer(quoi, l) {
 /** Le fil affiché dans une page visible est lu : une réponse simple, un échec ou un arrêt sort d'À toi. */
 const lus = new Set(), relus = new Set();
 function lireAffiche() {
-  const a = aLEcran();
-  const l = a && liste?.lignes.find((x) => x.cle === a.key);
-  if (!l?.fin?.nonLu || a.busy) return;
-  const k = `${l.cle}:${l.fin.id}`;
-  // La réponse n'est pas encore dans le fil affiché : il est relu d'abord (paint rappelle ici ensuite).
-  if (a.jusqua < l.fin.id && !relus.has(k)) { relus.add(k); a.relire(); return; }
-  if (lus.has(k)) return;
-  lus.add(k);
-  marquer("lu", l).catch(() => { lus.delete(k); });
+  for (const a of filsAffiches()) {
+    const l = liste?.lignes.find((x) => x.cle === a.key);
+    if (!l?.fin?.nonLu || a.busy) continue;
+    const k = `${l.cle}:${l.fin.id}`;
+    // La réponse n'est pas encore dans le fil affiché : il est relu d'abord (paint rappelle ici ensuite).
+    if (a.jusqua < l.fin.id && !relus.has(k)) { relus.add(k); a.relire(); continue; }
+    if (lus.has(k)) continue;
+    lus.add(k);
+    marquer("lu", l).catch(() => { lus.delete(k); });
+  }
 }
-/** Fil réellement visible : sur téléphone, le panneau Agents ouvert cache la conversation. */
-const aLEcran = () => ouvert && tel() ? null : filAffiche();
 
 // ---------------------------------------------------------------------------------------------
 // Message de fin de travail. Une seule fois par fin, même après un rechargement : la dernière fin annoncée de chaque fil
@@ -92,19 +94,19 @@ const FINIS = new Map(); // clé du fil → ligne
 const annonces = () => { try { return JSON.parse(localStorage.getItem(CLE) || "{}") || {}; } catch { return {}; } };
 
 function annoncer() {
-  const deja = annonces(), visible = aLEcran()?.key;
+  const deja = annonces(), visibles = new Set(filsAffiches().map((f) => f.key));
   let neuf = false;
   for (const l of liste.lignes) {
     if (!l.fin?.nonLu || l.enCours || (deja[l.cle] || 0) >= l.fin.id) continue;
     deja[l.cle] = l.fin.id; neuf = true;
-    if (l.cle !== visible && !ouvert) FINIS.set(l.cle, l);
+    if (!visibles.has(l.cle) && (!ouvert || conv)) FINIS.set(l.cle, l);
   }
   if (neuf) {
     const garder = Object.fromEntries(Object.entries(deja).sort((a, b) => b[1] - a[1]).slice(0, 100));
     try { localStorage.setItem(CLE, JSON.stringify(garder)); } catch { /* stockage indisponible */ }
   }
   // Lu ou écarté entre-temps (conversation ouverte, autre appareil) : le message n'a plus d'objet.
-  for (const k of FINIS.keys()) if (k === visible || !liste.lignes.some((l) => l.cle === k && l.fin?.nonLu)) FINIS.delete(k);
+  for (const k of FINIS.keys()) if (visibles.has(k) || !liste.lignes.some((l) => l.cle === k && l.fin?.nonLu)) FINIS.delete(k);
   peindreFini();
 }
 
@@ -138,7 +140,8 @@ $("#fini").addEventListener("click", (e) => {
   const l = [...FINIS.values()];
   if (g === "ouvrir" && l.length === 1 && !aller(l[0])) return;
   FINIS.clear(); peindreFini();
-  if (g === "ouvrir" && l.length > 1) ouvrir(document.querySelector("#drawer.on [data-act='agents']") || document.querySelector(".top [data-act='agents']"));
+  if (g !== "ouvrir" || l.length < 2) return;
+  if (conv) retourListe(); else ouvrir(document.querySelector("#drawer.on [data-act='agents']") || document.querySelector(".top [data-act='agents']"));
 });
 document.addEventListener("focusin", placerFini);
 
@@ -178,7 +181,8 @@ function ligneHTML(l) {
       <span class="tv-s"><span class="chip ${cl}">${esc(lab)}</span><time datetime="${esc(l.le)}">${esc(heure(l.le))}</time></span>
       ${l.enCours && l.depuis ? `<span class="tv-e"><i class="tv-act" aria-hidden="true"></i><span>${esc(l.etape || "L'agent travaille")}</span><span class="tv-t" data-tv-depuis="${esc(l.depuis)}">${duree(l.depuis)}</span></span>` : ""}
       ${l.raison ? `<span class="tv-x">${esc(l.raison)}</span>` : ""}</span></button>
-    ${l.groupe === "a_toi" ? `<button class="btn sm ghost" type="button" data-tv-vu="${esc(l.cle)}" aria-label="C'est vu, ${esc(l.nom)}">C'est vu</button>` : ""}</li>`;
+    <span class="tv-b"><button class="btn sm" type="button" data-tv-rep="${esc(l.cle)}" aria-label="Répondre, ${esc(l.nom)}">Répondre</button>
+    ${l.groupe === "a_toi" ? `<button class="btn sm ghost" type="button" data-tv-vu="${esc(l.cle)}" aria-label="C'est vu, ${esc(l.nom)}">C'est vu</button>` : ""}</span></li>`;
 }
 
 let panneauHTML = "";
@@ -201,15 +205,39 @@ function peindrePanneau() {
   panneauHTML = sans;
   const f = el.contains(document.activeElement) ? document.activeElement.dataset : null;
   el.innerHTML = h;
-  if (f) ([...el.querySelectorAll("button")].find((b) => f.tvVu ? b.dataset.tvVu === f.tvVu : b.dataset.tv === f.tv) ?? $("[data-agts-close]")).focus({ preventScroll: true });
+  if (f) ([...el.querySelectorAll("button")].find((b) => ["tv", "tvRep", "tvVu"].some((k) => f[k] && b.dataset[k] === f[k])) ?? $("[data-agts-close]")).focus({ preventScroll: true });
 }
 function peindre() { peindreBoutons(); peindrePanneau(); }
+
+/** En-tête du panneau : la liste, ou le nom de la conversation ouverte avec le retour et l'accès à la fiche. */
+function peindreTete() {
+  $("#agts").classList.toggle("conv", !!conv);
+  $("#agts-b").hidden = !!conv; $("#agts-c").hidden = !conv;
+  $("[data-agts-retour]").hidden = $("[data-agts-fiche]").hidden = !conv;
+  $("#agts-i").toggleAttribute("hidden", !!conv); // SVG : pas de propriété hidden
+  $("#agts-t").textContent = conv ? conv.nom : "Agents";
+  if (conv) $("[data-agts-fiche]").textContent = conv.type === "ecran" ? "Voir l'écran" : conv.type === "mail" ? "Voir le mail" : "Voir la fiche";
+}
+function repondre(l) {
+  conv = l;
+  FINIS.delete(l.cle); peindreFini();
+  peindreTete(); epingler(l);
+  // Au clavier, la saisie est prête. Sur téléphone, elle ouvrirait le clavier par-dessus la réponse à lire.
+  (tel() ? $("[data-agts-retour]") : $("#agts-c [data-ag-in]") ?? $("[data-agts-retour]")).focus({ preventScroll: true });
+}
+function retourListe() {
+  const cle = conv.cle;
+  document.body.classList.remove("ag-typing"); // la saisie disparaît, le clavier du téléphone avec
+  conv = null; depingler(); peindreTete(); panneauHTML = ""; peindrePanneau(); relire();
+  ([...document.querySelectorAll("#agts [data-tv-rep]")].find((b) => b.dataset.tvRep === cle) ?? $("[data-agts-close]")).focus({ preventScroll: true });
+}
 
 let seconde = 0;
 function ouvrir(bouton) {
   if (ouvert) { fermer(); return; }
   ouvert = true; ouvreur = bouton; panneauHTML = "";
   const p = $("#agts");
+  conv = null; peindreTete();
   p.hidden = false; p.setAttribute("aria-modal", String(tel()));
   FINIS.clear(); peindreFini();
   peindre(); relire();
@@ -219,7 +247,8 @@ function ouvrir(bouton) {
 function fermer(rendreFocus = true) {
   if (!ouvert) return;
   ouvert = false; clearInterval(seconde);
-  $("#agts").hidden = true; $("#agts-b").innerHTML = "";
+  $("#agts").hidden = true; $("#agts-b").innerHTML = ""; conv = null; depingler(); peindreTete();
+  document.body.classList.remove("ag-typing");
   peindreBoutons(); lireAffiche();
   if (!rendreFocus) return;
   // L'écran a pu être redessiné : le même bouton, dans la fiche ouverte ou dans l'en-tête.
@@ -243,18 +272,25 @@ document.addEventListener("click", (e) => {
 });
 $("#agts").addEventListener("click", async (e) => {
   if (e.target.closest("[data-agts-close]")) { fermer(); return; }
+  if (e.target.closest("[data-agts-retour]")) { retourListe(); return; }
+  if (e.target.closest("[data-agts-fiche]")) { aller(conv); return; }
+  // Lien vers une fiche ou un écran dans la conversation : le panneau laisse la place.
+  if (e.target.closest("#agts-c a[href^='#/']")) { fermer(false); return; }
   const cle = (sel, k) => { const b = e.target.closest(sel); return b && liste?.lignes.find((l) => l.cle === b.dataset[k]); };
   const vu = cle("[data-tv-vu]", "tvVu");
   if (vu) { try { await marquer("vu", vu); } catch (x) { toast(x.message, "err"); } return; }
+  const rep = cle("[data-tv-rep]", "tvRep");
+  if (rep) { repondre(rep); return; }
   const l = cle("[data-tv]", "tv");
   if (l) aller(l);
 });
 // Échap ferme le panneau d'abord, pas la fiche dessous. Plein écran (téléphone), le focus reste dans le panneau.
 document.addEventListener("keydown", (e) => {
-  if (!ouvert) return;
-  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fermer(); return; }
+  // L'éditeur d'un mail ou une image en grand, au-dessus du panneau, gèrent Échap eux-mêmes.
+  if (!ouvert || document.body.classList.contains("ed-on") || document.querySelector(".ag-zoom")) return;
+  if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (conv) retourListe(); else fermer(); return; }
   if (e.key !== "Tab" || !tel()) return;
-  const f = [...$("#agts").querySelectorAll("button")], i = f.indexOf(document.activeElement);
+  const f = [...$("#agts").querySelectorAll("button, a[href], summary, textarea, input:not([type=file])")].filter((x) => !x.disabled && x.getClientRects().length), i = f.indexOf(document.activeElement);
   if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f.at(e.shiftKey ? -1 : 0)?.focus(); }
 }, true);
 

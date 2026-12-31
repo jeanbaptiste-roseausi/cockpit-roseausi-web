@@ -2076,7 +2076,8 @@ details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5p
 .tv-nb { color: var(--ink-subtle); font-weight: 500; }
 .tv-g ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tv-r { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); display: flex; flex-direction: column; min-width: 0; }
-.tv-r > .btn { align-self: flex-end; margin: 0 6px 6px; min-height: 34px; }
+.tv-b { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
+.tv-b .btn { min-height: 34px; }
 .tv-l { appearance: none; border: 0; background: transparent; text-align: left; cursor: pointer; display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--r-panel); min-width: 0; color: var(--ink); }
 .tv-l:hover { background: var(--teal-25); }
 .tv-l > .ic { color: var(--teal); margin-top: 2px; }
@@ -2103,4 +2104,24 @@ details.act-hist > summary { cursor: pointer; font-weight: 700; font-size: 13.5p
   .fini { top: calc(var(--vv-t, 0px) + env(safe-area-inset-top) + 56px); left: 12px; right: 12px; width: auto; max-width: none; }
   body.dr-open .fini { top: calc(var(--vv-t, 0px) + env(safe-area-inset-top) + 92px); }
   .fini.bas { top: auto; bottom: calc(var(--tb-h, 0px) + 72px); }
+}
+
+/* Suivi des agents, lot 2 (31/12/2026) : conversation ouverte dans le panneau Agents. */
+.agts-h h2 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agts-h .btn { flex: none; min-height: 34px; }
+.agts-h svg[hidden] { display: none; }
+#agts.conv { width: min(480px, 100vw); }
+#agts.conv .agts-h { padding-left: 8px; }
+.agts-c { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+.agts-c[hidden], .agts-b[hidden] { display: none; }
+.agts-c .ag-list { max-height: none; min-height: 0; }
+.agts-c .ag-gls { max-height: none; }
+.agts-c .btn { min-height: 34px; }
+@media (min-width: 1000px) { body:has(#agts.conv:not([hidden])) .fini { right: 496px; } } /* à côté, pas sur les gestes */
+body.ed-on #agts { z-index: 84; } /* l'éditeur d'un mail (85) passe devant */
+@media (max-width: 900px) {
+  #agts.conv { width: auto; }
+  .agts-c { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .agts-c .ag { gap: 8px; }
+  body.ag-typing #agts { top: var(--vv-t, 0px); bottom: auto; height: var(--vv-h, 100%); }
 }

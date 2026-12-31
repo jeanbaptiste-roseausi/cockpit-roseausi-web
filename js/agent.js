@@ -103,6 +103,15 @@ function cible() {
 /** Fiche ouverte sur ordinateur, avec son agent : le bouton Agent de la fiche le masque ou l'affiche. */
 const ficheBureau = () => drawerOuvert() && !!sideHost() && !tel();
 
+/**
+ * Suivi des agents, lot 2 (31/12/2026) : conversation ouverte dans le panneau Agents, à côté de celle de l'écran ou de
+ * la fiche. Chaque geste vise le fil du cadre où il est fait : cible() pour l'écran et la fiche, PIN pour le panneau.
+ * L'état (messages, brouillon, images, message en attente) est celui du fil : le même des deux côtés.
+ */
+let PIN = null;
+const hotePin = () => $("#agts-c");
+const pinVisible = () => !!PIN && !$("#agts").hidden;
+
 /** Où va le fil : dans le panneau de la fiche (ancré, fiche ouverte), dans le panneau #agp, ou nulle part. */
 function placement(c) {
   const side = sideHost();
@@ -166,6 +175,18 @@ function ecranCourant(c) {
   }
   return { id: c.view || "journee", titre, filtres, elements, fiche: c.fiche };
 }
+
+/**
+ * Écran décrit à l'agent. Depuis le panneau Agents, l'écran de ce fil n'est pas forcément celui qui est affiché : on ne
+ * décrit alors aucun élément, et on le dit, plutôt que d'envoyer le contenu d'un autre écran.
+ */
+function ecranDe(c) {
+  const v = document.querySelector(".main-col")?.dataset.vue;
+  if (cible().key === c.key || (v && (FIL_DE[v] ?? v) === c.view)) return ecranCourant({ ...c, route: v ?? c.route });
+  return { id: c.view, titre: c.nom || c.view, filtres: ["Message écrit depuis le panneau Agents, cet écran n'est pas affiché"], elements: [], fiche: null };
+}
+/** Zones de saisie d'un fil (deux s'il est aussi ouvert dans le panneau Agents). */
+const saisies = (key) => document.querySelectorAll(`[data-ag-fil="${CSS.escape(key)}"] [data-ag-in]`);
 
 // ---------------------------------------------------------------------------------------------
 // Rendu du fil
@@ -338,7 +359,8 @@ function messageHTML(e, s) {
 // ---------------------------------------------------------------------------------------------
 // Carte d'un mail rédigé (livrables, 27/11/2026)
 
-const memeFiche = (id) => String(cible().id || "").replace(/-/g, "") === String(id || "").replace(/-/g, "");
+let rendu = null; // fil en cours de rendu (filHTML)
+const memeFiche = (id) => String((rendu ?? cible()).id || "").replace(/-/g, "") === String(id || "").replace(/-/g, "");
 const hm = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
 const restant = (a) => Math.max(0, Math.ceil((Date.parse(a.envoi_le || 0) - Date.now()) / 1000));
 function mailHTML(a) {
@@ -387,19 +409,19 @@ function tic() {
   const els = document.querySelectorAll("[data-mail-cd]");
   if (!els.length && !DEPARTS.size) { clearInterval(TIC); TIC = null; return; }
   for (const el of els) {
-    const s = st(cible().key);
+    const s = st(el.closest("[data-ag-fil]")?.dataset.agFil ?? cible().key);
     const a = (Array.isArray(s.fil) ? s.fil : []).flatMap((e) => e.actions || []).find((x) => x.id === Number(el.dataset.mailCd));
     if (a?.envoi_le) el.textContent = `Départ dans ${restant(a)} s`;
   }
 }
-async function gesteMail(geste, n) {
-  const c = cible(), s = st(c.key);
+async function gesteMail(geste, n, c) {
+  const s = st(c.key);
   try {
     const r = await agentApi.mail(n, geste);
     s.fil = r.fil; s.info = r; s.err = "";
     if (geste === "annuler-envoi") { clearTimeout(DEPARTS.get(n)); DEPARTS.delete(n); toast("Envoi annulé, rien n'est parti"); }
   } catch (e) { toast(e.message, "err"); }
-  if (cible().key === c.key) paint();
+  peindre(c);
   signalerTravail();
 }
 /** Départ fait par le serveur : le fil est relu jusqu'à savoir si le mail est parti, annulé ailleurs ou resté là. */
@@ -416,11 +438,11 @@ async function suivreDepart(c, n) {
       if (!regle && a?.statut !== "envoi_programme" && a?.statut !== "envoi_en_cours") {
         regle = Date.now();
         // Fil hors de l'écran : le message de fin de travail (travaux.js) le dit déjà, sans doublon.
-        const ici = filAffiche()?.key === c.key;
+        const ici = filsAffiches().some((f) => f.key === c.key);
         if (ici && a?.statut === "envoye") toast("Mail envoyé");
         else if (ici && a?.statut === "brouillon" && a.erreur) toast(`Le mail n'est pas parti. ${a.erreur}`, "err");
       }
-      if (cible().key === c.key) paint(true);
+      peindre(c, true);
       const note = r.fil.some((e) => e.id > avant && /^mail_/.test(e.statut || ""));
       if (regle && (note || !a?.erreur && a?.statut === "brouillon" || Date.now() - regle > 20_000)) { if (a?.statut === "envoye") ficheModifiee(); break; }
     }
@@ -457,6 +479,8 @@ const pjHTML = (s) => s.imgs.length ? `<div class="ag-pj" aria-label="Images joi
 const suggestions = (c) => c.type !== "ecran" ? SUGG[c.type] || SUGG.autre : SUGG[c.view] || SUGG.autre;
 
 function filHTML(c, s, ou) {
+  rendu = c;
+  const x = ou === "pan" ? "-p" : ""; // identifiants propres au panneau Agents, les deux fils peuvent être affichés
   const i = s.info;
   const flot = PREF.mode === "flottant";
   // Ordinateur : les boutons Fenêtre et Masquer sont dans l'en-tête du panneau (ui.js) ; téléphone inchangé.
@@ -494,13 +518,13 @@ function filHTML(c, s, ou) {
   void flot;
   return `<div class="ag" data-ag-fil="${esc(c.key)}">
     <div class="ag-top">${outils}${cumul}${modeBtn}</div>${sansCle}${plafond}
-    <div class="ag-list" id="ag-list">${list}${live}${prog}</div>
+    <div class="ag-list" id="ag-list${x}">${list}${live}${prog}</div>
     ${s.err ? `<div class="banner">${ic("alert", "ic-sm")}<span>${esc(s.err)}</span></div>` : ""}
     <form class="ag-form on${s.busy ? " occupe" : ""}" data-ag-form="1">
       ${pjHTML(s)}
-      <label class="sr" for="ag-in">Ton message à l'agent</label>
-      <textarea id="ag-in" rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(s.busy ? (tel() ? "Ton message suivant" : "Écris la suite, elle partira quand l'agent aura fini.") : tel() ? PH_TEL : PH)}">${esc(s.draft)}</textarea>
-      <input type="file" id="ag-file" class="sr" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" aria-hidden="true">
+      <label class="sr" for="ag-in${x}">Ton message à l'agent</label>
+      <textarea id="ag-in${x}" data-ag-in rows="${tel() ? 1 : 3}" maxlength="4000" placeholder="${esc(s.busy ? (tel() ? "Ton message suivant" : "Écris la suite, elle partira quand l'agent aura fini.") : tel() ? PH_TEL : PH)}">${esc(s.draft)}</textarea>
+      <input type="file" id="ag-file${x}" data-ag-fichier class="sr" accept="image/png,image/jpeg,image/webp,image/gif" multiple tabindex="-1" aria-hidden="true">
       <div class="ag-foot"><button class="btn sm ghost ag-joindre" type="button" data-ag-joindre="1" title="Joindre une image" aria-label="Joindre une image">${ic("clip", "ic-sm")}</button>${tel() ? "" : `<span class="small muted ag-kbd">${s.busy ? "Entrée met ton message en attente" : "Entrée pour envoyer, Alt + Entrée pour aller à la ligne"}</span>`}${s.busy ? `<button class="btn sm" type="button" data-ag-arreter="1" ${s.arret ? "disabled" : ""}>${ic("close", "ic-sm")}Arrêter</button><button class="btn sm pri" type="submit" data-ag-apres="1">Envoyer après</button>` : `<button class="btn sm pri" type="submit">Envoyer</button>`}</div>
     </form></div>`;
 }
@@ -517,17 +541,32 @@ function renvoiHTML() {
 
 function peindreDans(el, c, ou, keepFocus, avant = "") {
   const s = st(c.key);
-  const ta = $("#ag-in", el);
+  const ta = $("[data-ag-in]", el);
   const foc = keepFocus || (ta && document.activeElement === ta);
   const sel = ta ? [ta.selectionStart, ta.selectionEnd] : null;
-  const l0 = $("#ag-list", el);
+  const l0 = $(".ag-list", el);
   const enBas = !l0 || l0.scrollTop + l0.clientHeight >= l0.scrollHeight - 40;
   const top = l0?.scrollTop ?? 0;
   el.innerHTML = avant + filHTML(c, s, ou);
-  const l = $("#ag-list", el); if (l) l.scrollTop = enBas ? l.scrollHeight : top;
-  const t2 = $("#ag-in", el);
+  const l = $(".ag-list", el); if (l) l.scrollTop = enBas ? l.scrollHeight : top;
+  const t2 = $("[data-ag-in]", el);
   if (t2) grandir(t2);
   if (t2 && foc && !t2.disabled) { t2.focus({ preventScroll: true }); if (sel) try { t2.setSelectionRange(...sel); } catch { /* */ } }
+}
+
+/** Conversation du panneau Agents. Le focus n'y revient que s'il y était déjà. */
+function paintPin(keepFocus = false) {
+  if (!pinVisible()) return;
+  const el = hotePin();
+  peindreDans(el, PIN, "pan", keepFocus && el.contains(document.activeElement));
+  suivreEnvois(PIN, st(PIN.key));
+  window.dispatchEvent(new Event("cockpit:agent-place"));
+}
+/** Redessine le fil c là où il est affiché : écran ou fiche, panneau Agents, ou les deux. */
+function peindre(c, keepFocus = false) {
+  const dansPin = hotePin().contains(document.activeElement);
+  if (cible().key === c.key) paint(keepFocus && !dansPin);
+  if (PIN?.key === c.key) paintPin(keepFocus);
 }
 
 let geomFaite = false;
@@ -603,7 +642,7 @@ async function charger(c, force = false, garderErreur = false) {
   }
   catch (e) { if (s.fil === null) s.fil = "erreur"; if (!garderErreur) s.err = e.status ? e.message : ""; }
   s.charge = false;
-  if (cible().key === c.key) paint();
+  peindre(c);
 }
 
 /** Monté par renderSide (ui.js) à chaque redessin du panneau de droite de la fiche. */
@@ -625,26 +664,26 @@ const ficheModifiee = () => window.dispatchEvent(new CustomEvent("cockpit:fiche-
  * message en attente, un seul par fil. Il part tout seul dès la réponse ; si l'échange échoue ou est arrêté, il revient
  * dans la saisie sans partir.
  */
-async function envoyer(msg) {
+async function envoyer(msg, ici = null, root = document) {
   const q = msg && typeof msg === "object" ? msg : null;
-  const c = q?.c ?? cible();
+  const c = q?.c ?? ici ?? cible();
   const s = st(c.key);
   const deSaisie = msg === undefined;
-  const t = (q ? q.texte : typeof msg === "string" ? msg : $("#ag-in")?.value ?? s.draft).trim();
+  const t = (q ? q.texte : typeof msg === "string" ? msg : $("[data-ag-in]", root)?.value ?? s.draft).trim();
   const imgs = q ? q.images : deSaisie ? s.imgs.slice() : [];
   if (!t && !imgs.length) return;
   if (s.busy) { if (deSaisie) mettreEnAttente(c, s, t, imgs); return; }
   // Comme un chat (27/11/2026) : la saisie se vide et le message s'affiche tout de suite, suivi des étapes de
   // l'agent au fur et à mesure. Si l'échange échoue, le texte revient dans la saisie.
-  const ecran = q ? q.ecran : c.type === "ecran" ? ecranCourant(c) : null;
+  const ecran = q ? q.ecran : c.type === "ecran" ? ecranDe(c) : null;
   s.busy = true; s.arret = false; s.attente = ""; s.err = ""; s.serveur = false; s.coupe = false; s.c = c;
   s.avant = idMax(s.fil); const tour = s.tour = (s.tour || 0) + 1;
   // Le message en attente qui part laisse la saisie telle quelle (Jean-Baptiste a pu commencer le suivant).
-  if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of document.querySelectorAll("#ag-in")) { ta.value = ""; grandir(ta); } }
+  if (!q) { s.draft = ""; if (deSaisie) s.imgs = []; for (const ta of saisies(c.key)) { ta.value = ""; grandir(ta); } }
   s.enCours = { texte: t, images: imgs.map((i) => ({ url: i.url, media_type: i.media_type })), ecran: ecran?.titre && c.type === "ecran" ? ecran.titre : null, cree_le: new Date().toISOString() };
   s.etapes = [];
   if (Array.isArray(s.fil) === false) s.fil = [];
-  if (cible().key === c.key) paint(true);
+  peindre(c, true);
   signalerTravail();
   const onEtape = etapeRecue(c, s);
   const images = imgs.map((i) => ({ media_type: i.media_type, data: i.data }));
@@ -662,7 +701,7 @@ async function envoyer(msg) {
     if (s.tour !== tour) return;
     // Connexion coupée (application en arrière-plan, écran verrouillé, réseau) : l'échange continue sur le serveur.
     // Pas de message d'erreur ; le fil est relu jusqu'à la réponse.
-    if (coupure(e)) { s.coupe = true; s.envoi = { texte: t, images: imgs }; s.attente = ATTENTE_COUPEE; if (cible().key === c.key) paint(); suivre(c, s); return; }
+    if (coupure(e)) { s.coupe = true; s.envoi = { texte: t, images: imgs }; s.attente = ATTENTE_COUPEE; peindre(c); suivre(c, s); return; }
     s.err = e.message || "L'agent n'a pas pu répondre."; echec = true;
   }
   arrete = arrete || s.arret;
@@ -670,7 +709,7 @@ async function envoyer(msg) {
   if (echec) revenir(s, { texte: t, images: imgs });
   s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = [];
   const suite = finEchange(s, !echec && !arrete);
-  if (cible().key === c.key) paint(true);
+  peindre(c, true);
   // Le serveur a pu garder la demande avant l'échec : le fil est relu pour l'afficher tel qu'il est.
   if (echec) charger(c, true, true);
   signalerTravail();
@@ -727,7 +766,7 @@ function conclure(c, s, r) {
   s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = []; s.coupe = false; s.envoi = null; s.serveur = false;
   const suite = finEchange(s, !!rep && rep.statut === "ok");
   ficheModifiee();
-  if (cible().key === c.key) paint(true);
+  peindre(c, true);
   // Les actions de la réponse sont rangées juste après elle : une relecture un peu plus tard les montre toutes.
   setTimeout(() => charger(c, true, true), 3000);
   signalerTravail();
@@ -744,7 +783,7 @@ function abandonner(c, s, r) {
     : "La demande n'est pas arrivée au serveur. Vérifie ta connexion, ton message est revenu dans la saisie.";
   s.busy = false; s.arret = false; s.attente = ""; s.enCours = null; s.etapes = []; s.coupe = false; s.envoi = null;
   finEchange(s, false);
-  if (cible().key === c.key) paint(true);
+  peindre(c, true);
 }
 
 /** Clé de fil → cible connue (fil déjà ouvert), sinon déduite pour un écran ou un mail. */
@@ -806,6 +845,30 @@ export function filAffiche() {
   return { key: c.key, jusqua: Array.isArray(s.fil) ? idMax(s.fil) : 0, busy: !!s.busy, relire: () => charger(c, true, true) };
 }
 
+/** Tous les fils réellement visibles : celui de l'écran ou de la fiche, et celui ouvert dans le panneau Agents. */
+export function filsAffiches() {
+  if (document.visibilityState !== "visible") return [];
+  // Sur téléphone, le panneau Agents ouvert cache la conversation de dessous.
+  const l = tel() && !$("#agts").hidden ? [] : [filAffiche()].filter(Boolean);
+  if (pinVisible() && !l.some((f) => f.key === PIN.key)) {
+    const c = PIN, s = st(c.key);
+    l.push({ key: c.key, jusqua: Array.isArray(s.fil) ? idMax(s.fil) : 0, busy: !!s.busy, relire: () => charger(c, true, true) });
+  }
+  return l;
+}
+
+/** Ouvre un fil dans le panneau Agents, d'après sa ligne ({ cle, type, id, nom }), sans toucher à l'écran ni à la fiche. */
+export function epingler(l) {
+  PIN = l.type === "ecran" ? { type: "ecran", key: l.cle, view: l.id, route: l.id, nom: l.nom, fiche: null }
+    : { type: l.type, key: l.cle, id: l.id, fiche: null, ...(l.type === "mail" ? { mail: true } : {}) };
+  const s = st(PIN.key);
+  hotePin().innerHTML = "";
+  paintPin();
+  // Un fil déjà lu a pu avancer depuis (autre appareil, autre écran) : il est relu, sans effacer ce qui est affiché.
+  if (!s.busy) charger(PIN, true, true);
+}
+export function depingler() { PIN = null; hotePin().innerHTML = ""; }
+
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", auPremierPlan);
 if (typeof navigator !== "undefined" && navigator.serviceWorker) {
   navigator.serviceWorker.addEventListener("message", (e) => {
@@ -846,30 +909,30 @@ function revenir(s, m) {
 
 /** Pendant un échange : le message part en attente. Un second s'ajoute à la ligne au premier. */
 function mettreEnAttente(c, s, t, imgs) {
-  const ecran = c.type === "ecran" ? ecranCourant(c) : null;
+  const ecran = c.type === "ecran" ? ecranDe(c) : null;
   if (s.file) {
     if (s.file.images.length + imgs.length > MAX_IMAGES) { toast("Quatre images au plus par message. Retire une image avant d'ajouter celui-ci.", "err"); return; }
     s.file = { ...s.file, texte: [s.file.texte, t].filter(Boolean).join("\n"), images: [...s.file.images, ...imgs], ecran: ecran ?? s.file.ecran };
   } else s.file = { c, texte: t, images: imgs, ecran };
   s.draft = ""; s.imgs = [];
-  for (const ta of document.querySelectorAll("#ag-in")) { ta.value = ""; grandir(ta); }
-  paint(true);
+  for (const ta of saisies(c.key)) { ta.value = ""; grandir(ta); }
+  peindre(c, true);
 }
 
 /** Modifier ou Retirer le message en attente. Modifier le remet dans la saisie, Retirer l'efface. */
-function gesteFile(g) {
-  const c = cible(), s = st(c.key);
+function gesteFile(g, c, root) {
+  const s = st(c.key);
   const q = s.file;
   if (!q) return;
   s.file = null;
   if (g === "modifier") revenir(s, q);
-  paint(true);
-  if (g === "modifier") { const ta = $("#ag-in"); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
+  peindre(c, true);
+  if (g === "modifier") { const ta = $("[data-ag-in]", root); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }
 }
 
 /** Images collées, déposées ou choisies : réduites puis ajoutées au brouillon du fil, quatre au plus. */
-async function ajouterImages(files) {
-  const c = cible(), s = st(c.key);
+async function ajouterImages(files, c) {
+  const s = st(c.key);
   const ok = files.filter(accepte);
   if (ok.length < files.length) toast("Format non pris en charge. PNG, JPEG, WebP ou GIF seulement.", "err");
   if (s.imgs.length + ok.length > MAX_IMAGES) toast("Quatre images au plus par message.", "err");
@@ -878,7 +941,7 @@ async function ajouterImages(files) {
     try { const im = await reduire(f); if (s.imgs.length < MAX_IMAGES) s.imgs.push(im); }
     catch { toast("Cette image ne se lit pas. Essaie une capture ou une photo.", "err"); }
   }
-  if (cible().key === c.key) paint(true);
+  peindre(c, true);
 }
 
 /** Image en grand, par-dessus la page : un clic ou Échap la ferme. */
@@ -901,8 +964,7 @@ function etapeRecue(c, s) {
     const k = s.etapes.findIndex((x) => x.n === e.n);
     if (k >= 0) s.etapes[k] = { ...s.etapes[k], ...e, t: e.t || s.etapes[k].t };
     else s.etapes.push(e);
-    if (cible().key !== c.key) return;
-    for (const el of document.querySelectorAll("[data-ag-live]")) {
+    for (const el of document.querySelectorAll(`[data-ag-fil="${CSS.escape(c.key)}"] [data-ag-live]`)) {
       const l = el.closest(".ag-list");
       const enBas = !l || l.scrollTop + l.clientHeight >= l.scrollHeight - 60;
       el.innerHTML = liveHTML(s);
@@ -912,12 +974,12 @@ function etapeRecue(c, s) {
 }
 
 /** Clore ou Agent neuf (fiche) : l'agent consolide la fiche, puis le fil dit que la fiche est à jour (ou repart vide). */
-async function cloreFil(neuf) {
-  const c = cible(), s = st(c.key);
+async function cloreFil(neuf, c) {
+  const s = st(c.key);
   if (s.busy || c.type === "ecran" || c.type === "mail") return;
   s.busy = true; s.arret = false; s.err = ""; s.serveur = false; s.coupe = false; s.c = c; s.envoi = null;
   s.avant = idMax(s.fil); const tour = s.tour = (s.tour || 0) + 1;
-  s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; paint(); signalerTravail();
+  s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; peindre(c); signalerTravail();
   try {
     const r = await agentApi.clore(c.type, c.id, neuf, etapeRecue(c, s));
     if (s.tour !== tour) return;
@@ -926,37 +988,36 @@ async function cloreFil(neuf) {
     if (r.ecrit) ficheModifiee();
   } catch (e) {
     if (s.tour !== tour) return;
-    if (coupure(e)) { s.coupe = true; s.attente = ATTENTE_COUPEE; if (cible().key === c.key) paint(); suivre(c, s); return; }
+    if (coupure(e)) { s.coupe = true; s.attente = ATTENTE_COUPEE; peindre(c); suivre(c, s); return; }
     s.err = e.message || "La clôture n'a pas abouti.";
   }
   const ok = !s.err && !s.arret;
   s.busy = false; s.arret = false; s.attente = ""; s.etapes = [];
   // Un message tapé pendant la clôture part ensuite, ou revient dans la saisie si elle n'a pas abouti.
   const suite = finEchange(s, ok);
-  if (cible().key === c.key) paint(true);
+  peindre(c, true);
   signalerTravail();
   if (suite) envoyer(suite);
 }
 
 /** Écran : Nouveau fil, sans consolidation. */
-async function nouveauFil() {
-  const c = cible(), s = st(c.key);
+async function nouveauFil(c) {
+  const s = st(c.key);
   if (s.busy || (c.type !== "ecran" && c.type !== "mail")) return;
   try { const r = c.type === "mail" ? await agentApi.nouveauFilMail(c.id) : await agentApi.nouveauFil(c.view); s.fil = r.fil; s.info = r; s.err = ""; } catch (e) { toast(e.message, "err"); }
-  if (cible().key === c.key) paint();
+  peindre(c);
 }
 
 /** Arrêter : l'échange en cours s'arrête au tour suivant ; ce qui est déjà écrit reste, avec ses Annuler. */
-async function arreter() {
-  const c = cible(), s = st(c.key);
+async function arreter(c) {
+  const s = st(c.key);
   if (!s.busy || s.arret) return;
-  s.arret = true; paint();
+  s.arret = true; peindre(c);
   try { await agentApi.arreter(c.type === "ecran" ? "ecran" : c.type, c.type === "ecran" ? c.view : c.id); }
-  catch (e) { s.arret = false; toast(e.message, "err"); paint(); }
+  catch (e) { s.arret = false; toast(e.message, "err"); peindre(c); }
 }
 
-async function geste(kind, id, genre) {
-  const c = cible();
+async function geste(kind, id, genre, c) {
   if (kind === "annuler" && (genre === "creer_tache" || genre === "creer_contact" || genre === "creer_preparation")
     && !confirm(`Annuler cette création ? ${genre === "creer_tache" ? "La tâche" : genre === "creer_preparation" ? "La préparation" : "Le contact"} part dans la corbeille Notion (récupérable 30 jours).`)) return;
   const s = st(c.key);
@@ -966,7 +1027,7 @@ async function geste(kind, id, genre) {
     toast(kind === "annuler" ? "Ancienne valeur remise dans Notion" : "Statut changé dans Notion");
     ficheModifiee();
   } catch (e) { toast(e.message, "err"); }
-  if (cible().key === c.key) paint();
+  peindre(c);
   signalerTravail();
 }
 
@@ -974,8 +1035,8 @@ const groupeDe = (s, gid) => (Array.isArray(s.fil) ? s.fil : []).flatMap((e) => 
 const paquets = (a) => { const out = []; for (let i = 0; i < a.length; i += PAQUET) out.push(a.slice(i, i + PAQUET)); return out; };
 
 /** Appliquer les lignes cochées, par paquets de 10 ; les lignes décochées sont écartées. */
-async function appliquerGroupe(gid, toutEcarter = false) {
-  const c = cible(), s = st(c.key);
+async function appliquerGroupe(gid, toutEcarter, c) {
+  const s = st(c.key);
   const g = groupeDe(s, gid); if (!g || s.prog) return;
   const prevues = g.lignes.filter((l) => l.statut === "prevue");
   const off = toutEcarter ? new Set(prevues.map((l) => l.id)) : DECOCHE.get(gid) ?? new Set();
@@ -988,7 +1049,7 @@ async function appliquerGroupe(gid, toutEcarter = false) {
       s.fil = r.fil; s.info = r;
     }
     for (const [n, p] of paquets(on).entries()) {
-      s.prog = `Application dans Notion, ${Math.min(n * PAQUET, on.length)} sur ${on.length}…`; paint();
+      s.prog = `Application dans Notion, ${Math.min(n * PAQUET, on.length)} sur ${on.length}…`; peindre(c);
       const r = await agentApi.groupe(gid, "appliquer", { lignes: p, ecarter: n === 0 ? ecarter : [] });
       s.fil = r.fil; s.info = r;
       faites += r.resultats.filter((x) => x.statut === "faite").length; refus += r.resultats.filter((x) => x.statut === "refusee").length;
@@ -998,13 +1059,13 @@ async function appliquerGroupe(gid, toutEcarter = false) {
   } catch (e) { toast(e.message, "err"); }
   s.prog = ""; DECOCHE.delete(gid);
   if (faites) ficheModifiee();
-  if (cible().key === c.key) paint();
+  peindre(c);
   signalerTravail();
 }
 
 /** Tout annuler : les lignes appliquées reprennent leur ancienne valeur (créations à la corbeille). */
-async function annulerGroupe(gid) {
-  const c = cible(), s = st(c.key);
+async function annulerGroupe(gid, c) {
+  const s = st(c.key);
   const g = groupeDe(s, gid); if (!g || s.prog) return;
   const faites = g.lignes.filter((l) => l.statut === "faite");
   const crea = faites.filter((l) => l.genre === "creer_tache").length;
@@ -1012,7 +1073,7 @@ async function annulerGroupe(gid) {
   let ok = 0; const err = [];
   try {
     for (const [n, p] of paquets(faites.map((l) => l.id)).entries()) {
-      s.prog = `Annulation dans Notion, ${n * PAQUET} sur ${faites.length}…`; paint();
+      s.prog = `Annulation dans Notion, ${n * PAQUET} sur ${faites.length}…`; peindre(c);
       const r = await agentApi.groupe(gid, "annuler", { lignes: p });
       s.fil = r.fil; s.info = r;
       ok += r.resultats.filter((x) => x.statut === "annulee").length;
@@ -1022,7 +1083,7 @@ async function annulerGroupe(gid) {
   } catch (e) { toast(e.message, "err"); }
   s.prog = "";
   ficheModifiee();
-  if (cible().key === c.key) paint();
+  peindre(c);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1117,12 +1178,12 @@ function plafondSaisie(t) {
   const { lh, bordV, padV } = mesures(t);
   const lignes = (n) => Math.round(lh * n + padV + bordV);
   if (tel()) return Math.max(lignes(3), Math.round(hauteurVisible() * 0.4));
-  const panneau = t.closest(".agp") || t.closest(".dr-side") || t.closest(".ag");
+  const panneau = t.closest(".agp, #agts") || t.closest(".dr-side") || t.closest(".ag");
   const h = Math.min(panneau?.clientHeight || window.innerHeight, window.innerHeight);
   return Math.max(lignes(8), Math.round(h * 0.5));
 }
 profil(
-  (t) => t.id === "ag-in",
+  (t) => t.hasAttribute("data-ag-in"),
   (t) => {
     const l = t.closest(".ag")?.querySelector(".ag-list");
     t._agl = l ? [l, l.scrollTop, l.scrollTop + l.clientHeight >= l.scrollHeight - 40] : null;
@@ -1136,7 +1197,7 @@ profil(
   },
 );
 function grandir(t) { ajusterAuto(t); }
-const estSaisie = (t) => t?.id === "ag-in" && !!t.closest?.(".ag-form");
+const estSaisie = (t) => !!t?.hasAttribute?.("data-ag-in") && !!t.closest?.(".ag-form");
 function zoneVisible() {
   const r = document.documentElement.style, vv = window.visualViewport;
   const tb = document.querySelector("#tabbar");
@@ -1225,31 +1286,31 @@ function bindPanneau() {
 // ---------------------------------------------------------------------------------------------
 // Événements du fil, où qu'il soit (panneau de la fiche ou panneau #agp).
 
-function bindFil(root) {
+function bindFil(root, qui = cible) {
   root.addEventListener("click", (e) => {
     if (!e.target.closest(".ag, .ag-ailleurs")) return;
-    const c = cible(), s = st(c.key);
+    const c = qui(), s = st(c.key);
     const md = e.target.closest("[data-ag-mode]");
     if (md) { changerMode(md.dataset.agMode); return; }
     if (e.target.closest("[data-ag-ouvrir]")) { basculerAgent(true); return; }
     const sg = e.target.closest("[data-ag-sugg]");
-    if (sg) { s.draft = suggestions(c)[Number(sg.dataset.agSugg)]; paint(true); return; }
+    if (sg) { s.draft = suggestions(c)[Number(sg.dataset.agSugg)]; peindre(c, true); return; }
     const cl = e.target.closest("[data-ag-clore]");
-    if (cl) { cloreFil(cl.dataset.agClore === "neuf"); return; }
-    if (e.target.closest("[data-ag-nouveau]")) { nouveauFil(); return; }
-    if (e.target.closest("[data-ag-arreter]")) { arreter(); return; }
+    if (cl) { cloreFil(cl.dataset.agClore === "neuf", c); return; }
+    if (e.target.closest("[data-ag-nouveau]")) { nouveauFil(c); return; }
+    if (e.target.closest("[data-ag-arreter]")) { arreter(c); return; }
     // Saisie pendant la réflexion et images (07/12/2026).
     const fq = e.target.closest("button[data-ag-file]");
-    if (fq) { gesteFile(fq.dataset.agFile); return; }
+    if (fq) { gesteFile(fq.dataset.agFile, c, root); return; }
     const px = e.target.closest("[data-ag-pj-retirer]");
-    if (px) { s.imgs.splice(Number(px.dataset.agPjRetirer), 1); paint(true); return; }
-    if (e.target.closest("[data-ag-joindre]")) { e.target.closest(".ag")?.querySelector("#ag-file")?.click(); return; }
+    if (px) { s.imgs.splice(Number(px.dataset.agPjRetirer), 1); peindre(c, true); return; }
+    if (e.target.closest("[data-ag-joindre]")) { e.target.closest(".ag")?.querySelector("[data-ag-fichier]")?.click(); return; }
     const zm = e.target.closest("[data-ag-zoom]");
     if (zm) { zoom(zm.dataset.agZoom); return; }
     const me = e.target.closest("[data-mail-envoyer]");
-    if (me) { gesteMail("envoyer", Number(me.dataset.mailEnvoyer)); return; }
+    if (me) { gesteMail("envoyer", Number(me.dataset.mailEnvoyer), c); return; }
     const ma = e.target.closest("[data-mail-annuler]");
-    if (ma) { gesteMail("annuler-envoi", Number(ma.dataset.mailAnnuler)); return; }
+    if (ma) { gesteMail("annuler-envoi", Number(ma.dataset.mailAnnuler), c); return; }
     const mm = e.target.closest("[data-mail-modifier]");
     if (mm) {
       const a = trouverMail(s, Number(mm.dataset.mailModifier));
@@ -1257,8 +1318,8 @@ function bindFil(root) {
       // retouché par l'agent.
       if (a?.statut === "brouillon") { ouvrirMail({ action: a.id }); return; }
       s.draft = `Retouche du mail « ${a?.nouvelle?.objet ?? ""} » : `;
-      paint(true);
-      const ta = $("#ag-in"); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+      peindre(c, true);
+      const ta = $("[data-ag-in]", root); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
       return;
     }
     const lm = e.target.closest("[data-livrable-modifier]");
@@ -1275,24 +1336,24 @@ function bindFil(root) {
       return;
     }
     const an = e.target.closest("[data-ag-annuler]");
-    if (an) { geste("annuler", an.dataset.agAnnuler, an.dataset.genre); return; }
+    if (an) { geste("annuler", an.dataset.agAnnuler, an.dataset.genre, c); return; }
     const ap = e.target.closest("[data-ag-appliquer]");
-    if (ap) { geste("appliquer", ap.dataset.agAppliquer); return; }
+    if (ap) { geste("appliquer", ap.dataset.agAppliquer, null, c); return; }
     const ga = e.target.closest("[data-grp-appliquer]");
-    if (ga) { appliquerGroupe(Number(ga.dataset.grpAppliquer)); return; }
+    if (ga) { appliquerGroupe(Number(ga.dataset.grpAppliquer), false, c); return; }
     const ge = e.target.closest("[data-grp-ecarter]");
-    if (ge) { appliquerGroupe(Number(ge.dataset.grpEcarter), true); return; }
+    if (ge) { appliquerGroupe(Number(ge.dataset.grpEcarter), true, c); return; }
     const gu = e.target.closest("[data-grp-annuler]");
-    if (gu) { annulerGroupe(Number(gu.dataset.grpAnnuler)); return; }
+    if (gu) { annulerGroupe(Number(gu.dataset.grpAnnuler), c); return; }
     const gt = e.target.closest("[data-grp-tout]");
     if (gt) {
       const gid = Number(gt.dataset.grpTout), g = groupeDe(s, gid);
       const prevues = (g?.lignes || []).filter((l) => l.statut === "prevue").map((l) => l.id);
       const off = DECOCHE.get(gid) ?? new Set();
       DECOCHE.set(gid, off.size ? new Set() : new Set(prevues));
-      paint(); return;
+      peindre(c); return;
     }
-    if (e.target.closest("[data-ag-relire]")) { s.fil = null; paint(); charger(c, true); }
+    if (e.target.closest("[data-ag-relire]")) { s.fil = null; peindre(c); charger(c, true); }
   });
   root.addEventListener("change", (e) => {
     const ck = e.target.closest("[data-grp-ligne]");
@@ -1301,25 +1362,31 @@ function bindFil(root) {
     const off = DECOCHE.get(gid) ?? new Set();
     if (ck.checked) off.delete(lid); else off.add(lid);
     DECOCHE.set(gid, off);
-    paint();
+    peindre(qui());
   });
-  root.addEventListener("input", (e) => { if (e.target.id === "ag-in") { st(cible().key).draft = e.target.value; grandir(e.target); } });
+  root.addEventListener("input", (e) => {
+    if (!estSaisie(e.target)) return;
+    const k = qui().key;
+    st(k).draft = e.target.value; grandir(e.target);
+    // Même fil ouvert des deux côtés : les deux saisies restent identiques.
+    for (const t of saisies(k)) if (t !== e.target) { t.value = e.target.value; grandir(t); }
+  });
   // Images (07/12/2026) : choisies par le trombone (photothèque et appareil photo sur iPhone), collées, déposées.
   root.addEventListener("change", (e) => {
-    if (e.target.id !== "ag-file") return;
+    if (!e.target.hasAttribute("data-ag-fichier")) return;
     const l = [...(e.target.files || [])];
     e.target.value = "";
-    if (l.length) ajouterImages(l);
+    if (l.length) ajouterImages(l, qui());
   });
   root.addEventListener("paste", (e) => {
-    if (e.target.id !== "ag-in") return;
+    if (!estSaisie(e.target)) return;
     const d = e.clipboardData;
     const l = [...(d?.items || [])].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter(Boolean);
     const fichiers = l.length ? l : [...(d?.files || [])];
     if (!fichiers.length) return;
     // Une capture seule : rien à coller comme texte. Texte et image ensemble : le texte se colle aussi.
     if (!d.getData("text/plain")) e.preventDefault();
-    ajouterImages(fichiers);
+    ajouterImages(fichiers, qui());
   });
   const fichiersGlisses = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   root.addEventListener("dragover", (e) => {
@@ -1333,15 +1400,15 @@ function bindFil(root) {
     if (!f || !fichiersGlisses(e)) return;
     e.preventDefault(); f.classList.remove("depot");
     const l = [...(e.dataTransfer.files || [])];
-    if (l.length) ajouterImages(l);
+    if (l.length) ajouterImages(l, qui());
   });
-  root.addEventListener("submit", (e) => { if (e.target.closest("[data-ag-form]")) { e.preventDefault(); envoyer(); } });
+  root.addEventListener("submit", (e) => { if (e.target.closest("[data-ag-form]")) { e.preventDefault(); envoyer(undefined, qui(), root); } });
   // Saisie (30/11/2026) : sur ordinateur, Entrée envoie, Alt + Entrée et Maj + Entrée vont à la ligne (à la position du
   // curseur), Ctrl + Entrée envoie toujours. Rien pendant une composition de saisie (accents, IME). Sur téléphone,
   // Entrée va à la ligne et on envoie avec le bouton.
   root.addEventListener("keydown", (e) => {
-    if (e.target.id !== "ag-in" || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
-    if (e.ctrlKey || e.metaKey) { e.preventDefault(); envoyer(); return; }
+    if (!estSaisie(e.target) || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); envoyer(undefined, qui(), root); return; }
     if (tel()) return;
     if (e.altKey || e.shiftKey) {
       e.preventDefault();
@@ -1350,7 +1417,7 @@ function bindFil(root) {
       t.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    e.preventDefault(); envoyer();
+    e.preventDefault(); envoyer(undefined, qui(), root);
   });
 }
 
@@ -1358,6 +1425,7 @@ function bindFil(root) {
 export function bindAgent(side) { bindFil(side); }
 
 bindFil($("#agp-b"));
+bindFil(hotePin(), () => PIN);
 bindPanneau();
 // En-tête du panneau de la fiche (ordinateur) : Fenêtre ou Ancrer, Masquer ; bouton Agent de l'en-tête de la fiche.
 document.addEventListener("click", (e) => {
@@ -1379,7 +1447,7 @@ let large = !tel();
 window.addEventListener("resize", () => {
   const l = !tel();
   zoneVisible();
-  if (l !== large) { large = l; geomFaite = false; if (l) { $("#drawer").classList.remove("side-on"); document.body.classList.remove("ag-typing"); } paint(); }
+  if (l !== large) { large = l; geomFaite = false; if (l) { $("#drawer").classList.remove("side-on"); document.body.classList.remove("ag-typing"); } paint(); paintPin(); }
   else if (!$("#agp").hidden && $("#agp").classList.contains("flottant")) placer();
 });
 // Éditeur des mails (30/11/2026) : la carte passe à la version enregistrée ; « Enregistrer et envoyer » programme le
@@ -1396,14 +1464,16 @@ window.addEventListener("cockpit:mail-modifie", (e) => {
     DEPARTS.set(action.id, setTimeout(() => suivreDepart(c, action.id), Math.max(0, Date.parse(action.envoi_le) - Date.now()) + 1000));
     if (!TIC) TIC = setInterval(tic, 500);
   }
-  paint();
+  paint(); paintPin();
+  // Fil d'un mail : sa clé n'est pas celle de la fiche modifiée, il est relu.
+  if (PIN && PIN.key !== key) charger(PIN, true, true);
 });
 // Reformuler dans l'éditeur : le bandeau « Ce mois … » des fils suit la dépense.
 window.addEventListener("cockpit:agent-cumul", (e) => {
   const { cumul, plafondUsd } = e.detail || {};
   if (!cumul) return;
   for (const s of F.values()) if (s.info) s.info = { ...s.info, cumul, plafondUsd: plafondUsd ?? s.info.plafondUsd };
-  paint();
+  paint(); paintPin();
 });
 // L'écran a été redessiné (shell) : le bouton Agent de l'en-tête reprend son état.
 window.addEventListener("cockpit:vue", () => { zoneVisible(); paint(); });
