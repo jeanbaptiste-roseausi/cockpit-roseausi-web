@@ -25,6 +25,7 @@ import { activitesView, chargerListe as chargerActivites, compteParGroupe, suivr
 import { mountSearch } from "./search.js";
 import { $, esc, ic, tickSync, toast, bindNotes } from "./ui.js";
 import { miroirApi } from "./api.js";
+import { boutonAgents } from "./travaux.js";
 import { bindAgent, basculerAgent, allerAuFil, vueAgent } from "./agent.js";
 import "./hauteur.js"; // zones de saisie ajustées à la hauteur du texte (08/12/2026)
 import { configurerMenu, menuMobile, chargerMenu } from "./menu.js";
@@ -133,7 +134,8 @@ function shell() {
     </aside>
     <div class="main-col" data-vue="${esc(current.id)}">
       <div class="top"><span class="mbrand">RoseauSI</span><h1>${esc(current.label)}</h1>
-        <button class="btn sm agbtn" data-act="agent" aria-pressed="false" title="Panneau Agent">${ic("agent", "ic-sm")}<span class="nl">Agent</span></button>
+        <button class="btn sm agbtn" data-act="agent" aria-pressed="false" title="Conversation avec l'agent de l'écran" aria-label="Conversation avec l'agent">${ic("agent", "ic-sm")}<span class="nl">Conversation</span></button>
+        ${boutonAgents()}
         <button class="iconbtn mob-only" data-act="reload" aria-label="Actualiser">${ic("refresh")}</button>
         <button class="iconbtn mob-only" data-act="logout" aria-label="Déconnexion">${ic("logout")}</button></div>
       <main id="view"></main>

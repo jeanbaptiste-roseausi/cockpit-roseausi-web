@@ -111,46 +111,22 @@ function adresseNotification(url) {
 
 // ---------------- Notification quand l'agent a fini (09/12/2026) ----------------
 // La fonction agent envoie, à la fin de chaque échange, { title, body, tag ("agent:<type>:<id>"), url (fiche ou écran),
-// fil (clé du fil côté page), agent: true }. Si une fenêtre visible du cockpit affiche déjà ce fil, pas de
-// notification : la page est prévenue (« agent-fini ») et relit le fil. Sinon la notification s'affiche. Chaque
-// fenêtre du cockpit reçoit « agent-fini » dans tous les cas, pour relire ce fil si elle l'a déjà chargé.
-
-const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
-const FIL_GMAIL = /^[A-Za-z0-9_-]{6,64}$/;
-const FICHES = { contacts: 1, todo: 1, projets: 1, pistes: 1, journal: 1 };
-const ECRANS_FIL = ["journee", "ensemble", "pistes", "contacts", "journal", "projets", "todo"];
-const FIL_DE = { reseau: "contacts" };
-
-/**
- * Fil affiché par une adresse du cockpit, comme cible() dans web/js/agent.js : fiche (#/todo/<id>…), fiche mail
- * (#/a-traiter/<fil Gmail>), sinon le fil de l'écran (#/<vue>, Mises en lien dans celui de Contacts). null pour une
- * vue sans fil d'écran à elle (Réglages, Activités, À traiter…) : la notification s'affiche.
- */
-function filDeAdresse(url) {
-  let u;
-  try { u = new URL(url); } catch { return null; }
-  if (u.origin !== BASE.origin || !u.pathname.startsWith(BASE.pathname)) return null;
-  const [, v = "journee", id] = (u.hash || "#/journee").split("/");
-  const vue = v || "journee";
-  if ((vue === "a-traiter" || vue === "journee") && id && FIL_GMAIL.test(id) && !UUID.test(id)) return `mail:${id}`;
-  if (id && id !== "new" && UUID.test(id) && FICHES[vue]) return id.replace(/-/g, "").toLowerCase();
-  const w = FIL_DE[vue] || vue;
-  return ECRANS_FIL.includes(w) ? `ecran:${w}` : null;
-}
+// fil (clé du fil côté page), agent: true }. Depuis le 31/12/2026, une fenêtre du cockpit visible, quel que soit
+// l'écran, suffit : pas de notification sur cet appareil, la page affiche son propre message (travaux.js). Sinon la
+// notification s'affiche. Chaque fenêtre du cockpit reçoit « agent-fini » dans tous les cas.
 
 async function fenetresCockpit() {
   const l = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   return l.filter((c) => c.url && c.url.startsWith(BASE.href));
 }
 
-/** Fin d'un échange de l'agent : pas de notification si le fil est déjà à l'écran. */
+/** Fin d'un échange de l'agent : pas de notification si le cockpit est visible, la page le dit elle-même. */
 async function finAgent(d, montrer) {
   const fil = String(d.fil);
   let fenetres = [];
   try { fenetres = await fenetresCockpit(); } catch { /* liste indisponible : on notifie */ }
   for (const f of fenetres) { try { f.postMessage({ type: "agent-fini", fil }); } catch { /* fenêtre partie */ } }
-  const aLEcran = fenetres.some((f) => f.visibilityState === "visible" && filDeAdresse(f.url) === fil);
-  if (aLEcran) return null;
+  if (fenetres.some((f) => f.visibilityState === "visible")) return null;
   return montrer();
 }
 

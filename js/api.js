@@ -200,8 +200,11 @@ export const agentApi = {
   nouveauFil: (vue) => call("agent", `/ecran/${vue}/nouveau`, { method: "POST", body: {} }),
   nouveauFilMail: (fil) => call("agent", `/mail/${encodeURIComponent(fil)}/nouveau`, { method: "POST", body: {} }),
   arreter: (type, id) => call("agent", `/${type}/${id}/arreter`, { method: "POST", body: {} }),
-  // Livrables à la demande (27/11/2026) : mail rédigé, geste « envoyer », « annuler-envoi » ou « partir ».
+  // Livrables à la demande (27/11/2026) : mail rédigé, geste « envoyer » ou « annuler-envoi ».
   mail: (n, geste) => call("agent", `/mail/${n}/${geste}`, { method: "POST", body: {} }),
+  // Panneau Agents (31/12/2026) : travaux de tous les fils ; quoi « lu » (fil affiché) ou « vu » (« C'est vu »).
+  travaux: () => call("agent", "/travaux"),
+  marquerTravail: (quoi, { type, id, jusqua }) => call("agent", `/travaux/${quoi}`, { method: "POST", body: { type, id, jusqua } }),
   // Éditeur des mails et livrables (30/11/2026).
   edition: {
     mail: (q) => call("agent", `/edition/mail?${new URLSearchParams(q)}`),

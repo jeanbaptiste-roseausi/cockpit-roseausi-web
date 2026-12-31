@@ -21,8 +21,8 @@
 //
 // Livrables à la demande (27/11/2026) : un mail rédigé par l'agent s'affiche en carte (destinataires, objet, texte
 // complet) avec Envoyer, Ouvrir dans Gmail et Modifier ; Copier pour la boîte Passerelles et Compétences. Envoyer
-// laisse 10 secondes pour Annuler l'envoi, puis la page demande le départ (le serveur relit le brouillon dans Gmail et
-// l'envoie tel qu'il est). Rien ne part sans ce clic, ou sans « envoie » écrit par Jean-Baptiste dans le fil.
+// laisse 10 secondes pour Annuler l'envoi, puis le serveur fait partir le mail lui-même (31/12/2026), page ouverte ou
+// fermée : il relit le brouillon dans Gmail et l'envoie tel qu'il est. La page garde le décompte et relit l'état. Rien ne part sans ce clic, ou sans « envoie » écrit par Jean-Baptiste dans le fil.
 import { agentApi } from "./api.js";
 import { $, esc, ic, fd, toast, setAgentHook } from "./ui.js";
 import { ouvrirLivrable, ouvrirMail } from "./editeur.js";
@@ -371,13 +371,13 @@ function mailHTML(a) {
     <div class="ag-mail-f">${boutons}</div></div>`;
 }
 
-/** Départs programmés : un minuteur par mail, la page demande le départ au terme des 10 secondes. */
+/** Départs programmés : un minuteur par mail, la page relit l'état au terme des 10 secondes (le serveur envoie). */
 const DEPARTS = new Map();
 function suivreEnvois(c, s) {
   const prog = (Array.isArray(s.fil) ? s.fil : []).flatMap((e) => e.actions || []).filter((a) => a.genre === "mail" && a.statut === "envoi_programme");
   for (const a of prog) {
     if (DEPARTS.has(a.id)) continue;
-    const t = setTimeout(() => partirMail(c, a.id), Math.max(0, Date.parse(a.envoi_le) - Date.now()) + 150);
+    const t = setTimeout(() => suivreDepart(c, a.id), Math.max(0, Date.parse(a.envoi_le) - Date.now()) + 1000);
     DEPARTS.set(a.id, t);
   }
   if (prog.length && !TIC) TIC = setInterval(tic, 500);
@@ -400,21 +400,34 @@ async function gesteMail(geste, n) {
     if (geste === "annuler-envoi") { clearTimeout(DEPARTS.get(n)); DEPARTS.delete(n); toast("Envoi annulé, rien n'est parti"); }
   } catch (e) { toast(e.message, "err"); }
   if (cible().key === c.key) paint();
+  signalerTravail();
 }
-async function partirMail(c, n, essai = 0) {
-  const s = st(c.key);
-  try {
-    const r = await agentApi.mail(n, "partir");
-    s.fil = r.fil; s.info = r;
-    toast("Mail envoyé"); ficheModifiee();
-  } catch (e) {
-    // Un peu tôt (horloges) : nouvel essai une seconde plus tard ; sinon le fil dit ce qui s'est passé.
-    if (e.status === 425 && essai < 5) { setTimeout(() => partirMail(c, n, essai + 1), 1000); return; }
-    if (e.code !== "annule") toast(e.message, "err");
-    try { const r = c.type === "ecran" ? await agentApi.filEcran(c.view) : await agentApi.fil(c.type, c.id); s.fil = r.fil; } catch { /* fil relu plus tard */ }
+/** Départ fait par le serveur : le fil est relu jusqu'à savoir si le mail est parti, annulé ailleurs ou resté là. */
+async function suivreDepart(c, n) {
+  const s = st(c.key), t0 = Date.now(), avant = idMax(s.fil);
+  let regle = 0; // heure à laquelle l'issue est connue ; la ligne du fil (tâche passée à Terminé) suit de peu
+  while (DEPARTS.has(n) && Date.now() - t0 < 150_000) {
+    let r = null;
+    try { r = await relireFil(c); } catch { /* réseau : nouvel essai */ }
+    if (!DEPARTS.has(n)) return; // annulé ici entre-temps
+    if (r) {
+      if (!s.busy) { s.fil = r.fil; s.info = r; }
+      const a = trouverMail({ fil: r.fil }, n);
+      if (!regle && a?.statut !== "envoi_programme" && a?.statut !== "envoi_en_cours") {
+        regle = Date.now();
+        // Fil hors de l'écran : le message de fin de travail (travaux.js) le dit déjà, sans doublon.
+        const ici = filAffiche()?.key === c.key;
+        if (ici && a?.statut === "envoye") toast("Mail envoyé");
+        else if (ici && a?.statut === "brouillon" && a.erreur) toast(`Le mail n'est pas parti. ${a.erreur}`, "err");
+      }
+      if (cible().key === c.key) paint(true);
+      const note = r.fil.some((e) => e.id > avant && /^mail_/.test(e.statut || ""));
+      if (regle && (note || !a?.erreur && a?.statut === "brouillon" || Date.now() - regle > 20_000)) { if (a?.statut === "envoye") ficheModifiee(); break; }
+    }
+    await new Promise((ok) => setTimeout(ok, 1500));
   }
   DEPARTS.delete(n);
-  if (cible().key === c.key) paint();
+  signalerTravail();
 }
 function trouverMail(s, n) { return (Array.isArray(s.fil) ? s.fil : []).flatMap((e) => e.actions || []).find((a) => a.id === n); }
 
@@ -568,7 +581,7 @@ function paint(keepFocus = false) {
     if (etaitCache || !geomFaite) placer();
   }
   for (const b of document.querySelectorAll("[data-act='agent']")) b.setAttribute("aria-pressed", String(montrer || ou === "side"));
-  // Mails programmés (livrables) : le départ est demandé au terme des 10 secondes.
+  // Mails programmés (livrables) : l'état est relu au terme des 10 secondes.
   suivreEnvois(c, st(c.key));
   // La fiche se pose sur la zone de contenu (drFit) : un panneau ancré qui apparaît ou disparaît la change.
   window.dispatchEvent(new Event("cockpit:agent-place"));
@@ -595,6 +608,9 @@ async function charger(c, force = false, garderErreur = false) {
 
 /** Monté par renderSide (ui.js) à chaque redessin du panneau de droite de la fiche. */
 function monter() { paint(); }
+
+/** Un travail commence ou finit ici : le panneau Agents relit sa liste (travaux.js, 31/12/2026). */
+const signalerTravail = () => window.dispatchEvent(new CustomEvent("cockpit:agent-travail"));
 
 /** La fiche ou la liste a changé côté Notion (action de l'agent, annulation, geste groupé) : la vue la relit. */
 const ficheModifiee = () => window.dispatchEvent(new CustomEvent("cockpit:fiche-modifiee"));
@@ -629,6 +645,7 @@ async function envoyer(msg) {
   s.etapes = [];
   if (Array.isArray(s.fil) === false) s.fil = [];
   if (cible().key === c.key) paint(true);
+  signalerTravail();
   const onEtape = etapeRecue(c, s);
   const images = imgs.map((i) => ({ media_type: i.media_type, data: i.data }));
   let echec = false, arrete = false;
@@ -656,6 +673,7 @@ async function envoyer(msg) {
   if (cible().key === c.key) paint(true);
   // Le serveur a pu garder la demande avant l'échec : le fil est relu pour l'afficher tel qu'il est.
   if (echec) charger(c, true, true);
+  signalerTravail();
   if (suite) envoyer(suite);
 }
 
@@ -712,6 +730,7 @@ function conclure(c, s, r) {
   if (cible().key === c.key) paint(true);
   // Les actions de la réponse sont rangées juste après elle : une relecture un peu plus tard les montre toutes.
   setTimeout(() => charger(c, true, true), 3000);
+  signalerTravail();
   if (suite) envoyer(suite);
 }
 
@@ -762,17 +781,29 @@ function auPremierPlan() {
  * Toucher sur la notification de fin : l'onglet Agent de la fiche (ou le panneau de l'écran) s'ouvre sur la réponse,
  * dès que la fiche est affichée.
  */
-function ouvrirAgent(key, delai = 8000) {
+export function ouvrirAgent(key, delai = 8000) {
   const t0 = Date.now();
   const essai = () => {
     const c = cible();
     // key null : la fiche ou l'écran de l'adresse, une fois affiché (nouvelle fenêtre).
     const fiche = !!(location.hash || "").split("/")[2];
-    const pret = key ? c.key === key && (c.type === "ecran" || !!sideHost()) : fiche ? c.type !== "ecran" && !!sideHost() : !!$(".top h1");
+    const pret = key ? c.key === key && (c.type === "ecran" ? !drawerOuvert() : !!sideHost()) : fiche ? c.type !== "ecran" && !!sideHost() : !!$(".top h1");
     if (pret) { allerAuFil(); paint(); return; }
     if (Date.now() - t0 < delai) setTimeout(essai, 150);
   };
   setTimeout(essai, 50);
+}
+
+/**
+ * Fil affiché dans une page visible, pour le panneau Agents (31/12/2026) : sa clé, son dernier message (0 tant qu'il
+ * n'est pas chargé) et si un échange y est en route ici. null si aucun fil n'est à l'écran.
+ */
+export function filAffiche() {
+  if (document.visibilityState !== "visible") return null;
+  const c = cible(), ou = placement(c);
+  if (!ou || (ou === "side" && etroite() && !$("#drawer").classList.contains("side-on"))) return null;
+  const s = st(c.key);
+  return { key: c.key, jusqua: Array.isArray(s.fil) ? idMax(s.fil) : 0, busy: !!s.busy, relire: () => charger(c, true, true) };
 }
 
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", auPremierPlan);
@@ -886,7 +917,7 @@ async function cloreFil(neuf) {
   if (s.busy || c.type === "ecran" || c.type === "mail") return;
   s.busy = true; s.arret = false; s.err = ""; s.serveur = false; s.coupe = false; s.c = c; s.envoi = null;
   s.avant = idMax(s.fil); const tour = s.tour = (s.tour || 0) + 1;
-  s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; paint();
+  s.attente = neuf ? "Consolidation de la fiche avant de passer le relais à un agent neuf…" : "Clôture de la session, l'agent met la fiche à jour…"; s.etapes = []; paint(); signalerTravail();
   try {
     const r = await agentApi.clore(c.type, c.id, neuf, etapeRecue(c, s));
     if (s.tour !== tour) return;
@@ -903,6 +934,7 @@ async function cloreFil(neuf) {
   // Un message tapé pendant la clôture part ensuite, ou revient dans la saisie si elle n'a pas abouti.
   const suite = finEchange(s, ok);
   if (cible().key === c.key) paint(true);
+  signalerTravail();
   if (suite) envoyer(suite);
 }
 
@@ -935,6 +967,7 @@ async function geste(kind, id, genre) {
     ficheModifiee();
   } catch (e) { toast(e.message, "err"); }
   if (cible().key === c.key) paint();
+  signalerTravail();
 }
 
 const groupeDe = (s, gid) => (Array.isArray(s.fil) ? s.fil : []).flatMap((e) => e.groupes || []).find((g) => g.id === gid);
@@ -966,6 +999,7 @@ async function appliquerGroupe(gid, toutEcarter = false) {
   s.prog = ""; DECOCHE.delete(gid);
   if (faites) ficheModifiee();
   if (cible().key === c.key) paint();
+  signalerTravail();
 }
 
 /** Tout annuler : les lignes appliquées reprennent leur ancienne valeur (créations à la corbeille). */
@@ -1066,6 +1100,7 @@ export function vueAgent(on) {
   d.classList.toggle("side-on", !!on && etroite());
   for (const b of document.querySelectorAll("#dr-seg button")) b.setAttribute("aria-pressed", String((b.dataset.act === "drside") === d.classList.contains("side-on")));
   if (on) { const l = $("#dr-side .ag-list"); if (l) l.scrollTop = l.scrollHeight; }
+  window.dispatchEvent(new Event("cockpit:agent-place"));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1348,7 +1383,7 @@ window.addEventListener("resize", () => {
   else if (!$("#agp").hidden && $("#agp").classList.contains("flottant")) placer();
 });
 // Éditeur des mails (30/11/2026) : la carte passe à la version enregistrée ; « Enregistrer et envoyer » programme le
-// départ, demandé ici au terme des 10 secondes même si le fil n'est pas affiché.
+// départ, suivi ici au terme des 10 secondes même si le fil n'est pas affiché.
 window.addEventListener("cockpit:mail-modifie", (e) => {
   const { fiche, fil, info, action, annule } = e.detail || {};
   if (!fiche?.id) return;
@@ -1358,7 +1393,7 @@ window.addEventListener("cockpit:mail-modifie", (e) => {
   if (annule) { clearTimeout(DEPARTS.get(annule)); DEPARTS.delete(annule); }
   if (action?.statut === "envoi_programme" && !DEPARTS.has(action.id)) {
     const c = { key, type: fiche.type || "tache", id: fiche.id };
-    DEPARTS.set(action.id, setTimeout(() => partirMail(c, action.id), Math.max(0, Date.parse(action.envoi_le) - Date.now()) + 150));
+    DEPARTS.set(action.id, setTimeout(() => suivreDepart(c, action.id), Math.max(0, Date.parse(action.envoi_le) - Date.now()) + 1000));
     if (!TIC) TIC = setInterval(tic, 500);
   }
   paint();

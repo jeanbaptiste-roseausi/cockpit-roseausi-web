@@ -119,12 +119,15 @@ const libelle = (e) => e.titre || e.nature || "Fiche";
  * Icône d'une fiche d'après son adresse. Une fiche porte l'icône de son écran (tâche, contact, projet, piste…), sauf
  * les échanges : mail ouvert depuis À traiter ou Ma journée, carte du Journal, fiches #/echange/<canal>/<id>.
  */
-function iconeDe(hash, vue) {
+export function iconeDe(hash, vue) {
   if (vue === "a-traiter" || vue === "journee") return ICONE_ECH.mail;
   if (vue === "journal") return ICONE_ECH.journal;
   if (vue === "echange") return ICONE_ECH[hash.split("/")[2]] || "note";
-  return iconeEcran(vue) || "note";
+  return iconeVue(vue);
 }
+
+/** Icône d'un écran (départ du fil, panneau Agents). */
+export const iconeVue = (vue) => iconeEcran(vue) || "note";
 
 /** Rendu dans #dr-fil : tout le chemin, ou (s'il ne tient pas sur une ligne) départ, « … », deux dernières fiches. */
 function rendre() {
@@ -139,7 +142,7 @@ function rendre() {
       ? `<li class="fa-cur"><span role="link" aria-disabled="true" aria-current="page" aria-label="${nom}" title="${nom}">${dedans}</span></li>`
       : `<li><button type="button" ${attrs} aria-label="${nom}" title="${nom}">${dedans}</button></li>`;
   };
-  const dep = item("Écran", depart.libelle, iconeEcran(depart.vue) || "note", `data-fil="depart"`);
+  const dep = item("Écran", depart.libelle, iconeVue(depart.vue), `data-fil="depart"`);
   const fiche = (e, i) => item(e.nature, libelle(e), iconeDe(e.hash, e.vue), `data-fil="${i}"`, i === pile.length - 1);
   const tout = () => dep + pile.map(fiche).join("");
   const court = () => {
